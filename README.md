@@ -145,20 +145,26 @@ Visual Studio 等多配置生成器构建时增加 `--config Release`，测试�
 - magic 检测只提供文件类型提示，不校验完整内容；未识别的无后缀文件记为 `Unknown`。
 - 不接受命令行明文密码；管道密码输入需使用 UTF-8。
 
-资源限制参数及默认值见 [压缩实现](docs/COMPRESSION.md) 和 [目录实现与运行策略](docs/DIRECTORY_IMPLEMENTATION.md)。
+资源限制参数及默认值见 [压缩实现](docs/v1/COMPRESSION.md) 和 [目录实现与运行策略](docs/v1/DIRECTORY_IMPLEMENTATION.md)。
 
 ## 6. 文档
 
+当前程序实现 v1；v2 仍处于设计阶段，相关功能尚未实现。
+
+- [文档导航](docs/README.md)
+- [v1 文档目录](docs/v1/README.md)
+- [v2 设计与实施计划](docs/v2/README.md)
+
 **格式与安全**
-- [文件格式](docs/FILE_FORMAT.md)
-- [扩展名及算法编号](docs/REGISTRY_V1.md)
-- [协议边界](docs/PROTOCOL_BOUNDARIES_V1.md)
-- [密码学设计](docs/CRYPTOGRAPHY.md)
+- [文件格式](docs/v1/FILE_FORMAT.md)
+- [扩展名及算法编号](docs/v1/REGISTRY_V1.md)
+- [协议边界](docs/v1/PROTOCOL_BOUNDARIES_V1.md)
+- [密码学设计](docs/v1/CRYPTOGRAPHY.md)
 
 **压缩与目录**
-- [压缩实现](docs/COMPRESSION.md)
-- [目录格式](docs/DIRECTORY_FORMAT.md)
-- [目录实现与运行策略](docs/DIRECTORY_IMPLEMENTATION.md)
+- [压缩实现](docs/v1/COMPRESSION.md)
+- [目录格式](docs/v1/DIRECTORY_FORMAT.md)
+- [目录实现与运行策略](docs/v1/DIRECTORY_IMPLEMENTATION.md)
 
 **开发与发布**
 - [项目架构](docs/ARCHITECTURE.md)
