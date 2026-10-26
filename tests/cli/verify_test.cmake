@@ -2,10 +2,11 @@
 set(verify_temporary "${TEST_DIR}/verify-temporary")
 file(MAKE_DIRECTORY "${verify_temporary}")
 
+set(verify_command verify)
 function(run_verify password_file expected expected_text)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E env
         "TMPDIR=${verify_temporary}" "TMP=${verify_temporary}" "TEMP=${verify_temporary}"
-        "${FILECRYPT}" verify ${ARGN}
+        "${FILECRYPT}" "${verify_command}" ${ARGN}
         WORKING_DIRECTORY "${TEST_DIR}" INPUT_FILE "${TEST_DIR}/${password_file}"
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error ENCODING UTF-8)
     if(NOT "${result}" STREQUAL "${expected}")
@@ -32,6 +33,11 @@ run_success(encrypt-password.txt encrypt "${source}" "${verify_input}" compress
 file(SHA256 "${verify_input}" verify_before)
 file(GLOB verify_tree_before "${TEST_DIR}/*" "${TEST_DIR}/.*")
 run_verify(decrypt-password.txt 0 "" "${TEST_DIR}/验证 密文 🔐")
+set(verify_command -v)
+run_verify(decrypt-password.txt 0 "" "${TEST_DIR}/验证 密文 🔐")
+run_verify(wrong-password.txt 1 "认证失败" "${verify_input}")
+run_verify(decrypt-password.txt 1 "资源.*上限" "${verify_input}" max-memory-kib 4096)
+set(verify_command verify)
 run_verify(wrong-password.txt 1 "认证失败" "${verify_input}")
 run_verify(decrypt-password.txt 1 "资源.*上限" "${verify_input}" max-memory-kib 4096)
 run_verify(decrypt-password.txt 1 "资源.*上限" "${verify_input}" max-output-bytes 1)

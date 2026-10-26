@@ -1,4 +1,4 @@
-#include "password_command.hpp"
+#include "commands.hpp"
 #include <filecrypt/crypto/password_generator.hpp>
 #include <charconv>
 #include <cstdio>
