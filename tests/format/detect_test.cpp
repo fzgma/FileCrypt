@@ -15,9 +15,21 @@ void require_invalid(Function action) {
     }
     throw std::runtime_error("Unsupported input was accepted");
 }
+
+/// 应用层必须先拒绝未知创建版本，不能访问输入或创建输出。
+template <typename Function>
+void require_unsupported(Function action) {
+    try {
+        action();
+    } catch (const filecrypt::FormatError& error) {
+        if (error.code() == filecrypt::ErrorCode::unsupported_format) return;
+        throw;
+    }
+    throw std::runtime_error("Unsupported creation version was accepted");
+}
 }
 
-/// 验证版本识别只依赖六字节前缀并严格拒绝截断、错误 Magic 和未知版本。
+/// 识别器只解释六字节前缀；未知版本由应用分派拒绝。
 int main() {
     try {
         constexpr std::array prefix{std::byte{0x46}, std::byte{0x43}, std::byte{0x52},
@@ -36,14 +48,19 @@ int main() {
             require_invalid([&] { (void)filecrypt::format::detect_version(invalid); });
         }
         for (const auto version : {0u, 2u, 256u, 65535u}) {
-            auto invalid = prefix;
-            invalid[4] = static_cast<std::byte>(version & 255);
-            invalid[5] = static_cast<std::byte>(version >> 8);
-            require_invalid([&] { (void)filecrypt::format::detect_version(invalid); });
+            auto unknown = prefix;
+            unknown[4] = static_cast<std::byte>(version & 255);
+            unknown[5] = static_cast<std::byte>(version >> 8);
+            if (filecrypt::format::detect_version(unknown) != version)
+                throw std::runtime_error("Identification rejected or changed an unknown version");
             filecrypt::app::SampleOptions options;
             options.version = static_cast<std::uint16_t>(version);
             // 空路径不会被访问，未知版本必须在任何文件操作之前拒绝。
-            require_invalid([&] { filecrypt::app::generate_sample({}, options); });
+            require_unsupported([&] { filecrypt::app::generate_sample({}, options); });
+            filecrypt::app::EncryptOptions encrypt_options;
+            encrypt_options.version = static_cast<std::uint16_t>(version);
+            constexpr std::array<std::uint8_t, 1> password{1};
+            require_unsupported([&] { filecrypt::app::encrypt_file({}, {}, password, encrypt_options); });
         }
         std::cout << "Version detection tests passed\n";
         return 0;

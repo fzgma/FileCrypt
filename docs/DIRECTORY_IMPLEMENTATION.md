@@ -27,6 +27,10 @@
 
 树校验和父链处理使用迭代算法；恢复时不缓存所有展开后的完整路径，避免内存按条目数乘目录深度增长。
 
+内部 `validate_index_sizes` 分别累计 Index 编码长度与 File Data 总长度。
+`validate_index` 的公开返回值仍是 File Data 总长度；`serialize_index` 按 Index 编码长度预分配，
+不按被描述文件的数据大小申请索引内存。此调整不改变 Index 字节或既有校验规则。
+
 ## 扫描与加密
 
 扫描收集普通目录和文件，按每个目录的 UTF-8 名称排序，分配连续 ID；记录源对象身份、大小及修改信息，并核对目录实际成员集合。符号链接、Windows reparse point（含 junction）以及 FIFO、设备等特殊对象拒绝处理。普通硬链接作为独立普通文件保存，不保存链接关系。
@@ -83,7 +87,7 @@ Index Length 在 KDF 和输出创建前受限；解密后在分配 Index 缓冲�
 
 ## 验证
 
-- `format_directory`：独立二进制向量、UTF-8、LEB128、父链/环、非连续 ID、数据连续性、溢出和运行上限。
+- `format_directory`：独立二进制向量、UTF-8、LEB128、父链/环、非连续 ID、数据连续性、溢出和运行上限；少量条目描述 8 GiB 文件时，以分配上限守卫验证 Index 编码不申请文件数据大小的内存。
 - `app_directory_crypt`：两种算法/两种压缩状态、空目录和 Unicode、多块文件、认证有效的畸形载荷、源变化、平台名称/冲突、提交竞态、暂存根替换、Root LEB128 边界、异常清理和 Linux 权限。
 - `cli_directory_crypt`：正式 CLI 往返、密码错误、资源限制、已有目标保护、目录内输出拒绝；Windows 另验证根、嵌套 junction 和 `junction/..` 路径，通过原生接口仅删除测试链接本身。
 - `cli_directory_corpus`：[固定目录素材](../tests/fixtures/README.md)的 93 文件与 23 子目录，包含照片、特殊文件名和重复内容，两种算法/压缩开关四组 CLI 往返，校验完整树、文件大小及 SHA-256，拒绝错误密码并确认源未修改。

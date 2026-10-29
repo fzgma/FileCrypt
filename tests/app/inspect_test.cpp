@@ -112,6 +112,41 @@ void error_tests(const std::filesystem::path& path) {
     rejects_as<std::runtime_error>(missing, ErrorCode::io_error);
 }
 
+/// 仅有未知版本的六字节前缀时，所有读取操作都应在版本解析和输出创建前拒绝。
+void version_dispatch_tests(const std::filesystem::path& path) {
+    constexpr std::array<std::uint8_t, 1> password{1};
+    // 父目录不存在；提前创建输出事务会产生 IO 错误，不能掩盖版本不支持。
+    const auto output = path.parent_path() / "missing-version-output" / "output";
+    auto unsupported = [](auto action) {
+        try { action(); }
+        catch (const FormatError& error) {
+            check(error.code() == ErrorCode::unsupported_format, "Wrong version dispatch error");
+            return;
+        }
+        throw std::runtime_error("Unknown version entered an operation");
+    };
+    for (const auto version : {0u, 2u, 256u, 65535u}) {
+        const std::array prefix{std::byte{'F'}, std::byte{'C'}, std::byte{'R'}, std::byte{'Y'},
+            static_cast<std::byte>(version & 255), static_cast<std::byte>(version >> 8)};
+        write_fixture(path, prefix);
+        unsupported([&] { (void)app::inspect_file(path); });
+        const auto info = app::try_inspect_file(path);
+        check(!info && info.error().code == ErrorCode::unsupported_format, "Info version category changed");
+        unsupported([&] { app::verify_file(path, password); });
+        unsupported([&] { (void)app::decrypt_file(path, output, password); });
+        unsupported([&] { app::rekey_file(path, output, password, password); });
+        app::RekeyOptions replacement;
+        replacement.replace = true;
+        unsupported([&] { app::rekey_file(path, path, password, password, replacement); });
+        check(read_fixture(path) == std::vector<std::byte>(prefix.begin(), prefix.end()),
+            "Unknown version modified source");
+        check(!std::filesystem::exists(output.parent_path()), "Unknown version created output");
+        for (const auto& entry : std::filesystem::directory_iterator(path.parent_path()))
+            check(!entry.path().filename().u8string().starts_with(u8".filecrypt-"),
+                "Unknown version left a temporary output");
+    }
+}
+
 enum class Fault { io, allocation };
 
 /// 在指定字节之后注入读取故障，独立验证 Header、Metadata 和载荷前瞻路径。
@@ -189,6 +224,7 @@ void run(const std::filesystem::path& directory) {
     const auto path = directory / std::filesystem::path(u8"信息 样本 🔑.fcry");
     success_tests(path);
     error_tests(path);
+    version_dispatch_tests(path);
     stream_tests(path);
 }
 }

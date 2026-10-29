@@ -1,7 +1,7 @@
 # FileCrypt Architecture
 
 **架构：版本隔离与共享基础能力**
-**状态：Design / 已确定**
+**状态：当前实现与架构约束；v2 协议和接口尚未确定**
 
 错误类型、模块间传递边界与 CLI `info` 的 expected 实现见 [错误语义与试点评估](ERROR_HANDLING.md)。首批已接入格式校验和信息读取，保留原异常接口与本架构的版本分发、认证及事务规则。
 
@@ -42,14 +42,13 @@
                        │ Inspect          │
                        └───────┬──────────┘
                                │
-             ┌─────────────────┼─────────────────┐
-             ▼                 ▼                 ▼
-       ┌──────────┐      ┌──────────┐      ┌──────────┐
-       │   IO     │      │  Format  │      │  Crypto  │
-       └──────────┘      └──────────┘      └────┬─────┘
-                                                │
-                                                ▼
-                                        Crypto Backend
+             ┌─────────────────┼─────────────────┬──────────────────┐
+             ▼                 ▼                 ▼                  ▼
+       ┌──────────┐      ┌──────────┐      ┌──────────┐      ┌─────────────┐
+       │   IO     │      │  Format  │      │  Crypto  │      │ Compression │
+       └──────────┘      └──────────┘      └────┬─────┘      └──────┬──────┘
+                                               ▼                    ▼
+                                             Botan                 Zstd
 ```
 
 核心原则：
@@ -57,6 +56,7 @@
 - Application 负责业务流程编排。
 - Format 负责 FileCrypt 文件格式。
 - Crypto 负责密码学操作。
+- Compression 负责流式压缩与受限解压。
 - IO 负责文件读写与定位。
 - Backend 负责调用具体第三方密码学库。
 
@@ -75,9 +75,12 @@ include/filecrypt/
     format/v1/                  v1 Header、Metadata、Registry
     io/file.hpp                 共享文件操作
 src/
-    cli/main.cpp                参数与展示
-    app/operations.cpp          版本分发
+    main.cpp                    平台程序入口
+    cli/                        参数、命令与展示
+    app/operations.cpp          公共操作与集中版本选择
     app/v1/operations.cpp       v1 信息读取与样本流程
+    app/v1/crypt.cpp            v1 加解密、验证与换密
+    app/v1/directory.cpp        v1 目录扫描与恢复
     format/detect.cpp
     format/v1/
     io/
@@ -89,6 +92,23 @@ tests/
 ```
 
 Application 读取 `FCRY + uint16 Version` 后分发，不能先把未知版本按 v1 Header 解析。
+`format::detect_version` 只检查前缀长度和 Magic，返回小端版本值，包括当前不支持的值。
+它不维护程序支持的版本列表，不检查六字节以后的布局，也不执行认证。
+
+`src/app/operations.cpp` 内部的 `operations_for_version` 集中维护版本与 `VersionOperations`
+操作集合的映射，当前只注册 v1。`info`、`verify`、`decrypt`、`rekey` 根据识别值选择实现；
+`encrypt`、`sample` 根据选项中的目标版本调用同一选择函数。不支持的版本统一抛出
+`FormatError(unsupported_format)`，不降级，也不创建输出；创建操作在检查输入路径前就完成版本选择。
+当前注册项包含全部六个操作，不引入插件注册或未来版本的能力体系。
+
+前缀读取与流交接仍由各公共操作完成：信息读取、验证和解密在同一 `ifstream` 上恢复到起点，
+换密通过 `SourceFile` 读取并由 `ReaderStreamBuffer` 重放前缀，保留源句柄保护。
+v1 操作接收从文件起点读取的流；v1 的 `validate_context` 继续独立检查版本必须为 1。
+该检查属于 v1 格式契约，不是全程序的版本支持列表。
+
+识别成功、格式结构合法、完整认证成功、载荷检查成功和输出发布是不同阶段。
+识别结果只用于路由；`info` 保持 `authenticated == false`，`has_payload` 只表示存在后续字节。
+
 v1 的字段布局、Registry 和 AAD 实现属于 `filecrypt::format::v1`；未来版本独立新增模块，
 不复用 v1 的裸协议编号或强制继承 v1 解析对象。当前不创建 v2 空目录。
 
@@ -98,8 +118,10 @@ v1 的字段布局、Registry 和 AAD 实现属于 `filecrypt::format::v1`；未
 读取时校验原始 Header 与完整 Metadata 后直接拼接原始字节。
 结果固定为 Header + Metadata[0 : TagOffset]，Padding 只包含一次，Tag 不参与。
 对象入口允许 Tag 占位，真实 Tag 写回后 AAD 不变；原始 Header 输入必须恰好 32 bytes。
-`SampleOptions` 显式携带创建版本，默认 v1；未知版本在文件创建前拒绝。
-CLI 只依赖 Application；Application 调用 Format 和 IO；Format、IO 彼此独立。
+`SampleOptions` 和 `EncryptOptions` 显式携带创建版本，默认 v1；`rekey` 保持源文件版本，
+不会随默认创建版本变化而升级格式。
+CLI 的文件操作通过 Application；密码输入等终端能力由 CLI 调用对应模块。
+Application 调用 Format、Crypto、Compression 和 IO；这些基础模块不依赖 v1 应用实现，Format、IO 彼此独立。
 
 Crypto 与 Compression 提供不依赖文件协议编号的基础能力，版本流程负责转换与编排。
 临时输出和清理由 IO 提供，允许提交的时机由版本流程决定；当前已实现 v1 可选压缩的文件及目录加解密。
@@ -142,7 +164,7 @@ CLI 将 `aes`、`xchacha` 等名称转换为应用层选项，重复或冲突选
 换密另存同样使用两个固定路径；出现 `--replace` 时只接受输入路径及资源选项。CLI 在读取密码前检查输入文件及另存目标，应用与平台层仍必须执行正式检查，不能依赖 CLI 预检查消除路径竞争。
 加密输出路径和解密输入路径没有扩展名时，CLI 补上 `.fcry`，已有扩展名保留。
 v1 应用层的 `file_type.cpp` 根据文件名选择登记扩展名，无后缀才使用 512-byte 有界 magic 检测，检测后恢复同一输入流位置；Format Registry 只提供编号映射。
-CLI 解密请求恢复扩展名，v1 流程从同一次读取的 Header 计算实际目标，认证及解压成功后才提交。公共 `decrypt_file` 返回实际输出路径，默认保持调用者提供的路径；最后一个 `restore_extension` 参数为 true 时启用无后缀路径补全，CLI 据返回值显示结果。
+CLI 解密请求恢复扩展名，v1 流程从同一次读取的 Header 计算实际目标，认证及解压成功后才提交。公共 `decrypt_file` 返回实际输出路径，默认保持调用者提供的路径；`restore_extension` 参数为 true 时启用无后缀路径补全，CLI 据返回值显示结果。
 Windows CLI 使用 `wmain` 接收原生 UTF-16 参数，严格转换为 UTF-8 后统一解析，路径由 UTF-8 显式构造；
 参数转换通过 `string::resize_and_overwrite` 填充普通字符串，回调不抛异常，转换失败在回调结束后报告；密码仍使用安全容器。
 MinGW 链接时启用 `-municode`。真实控制台输出临时切换为 UTF-8 代码页，刷新后恢复原值；重定向输出保持 UTF-8 字节。
@@ -180,6 +202,9 @@ Application 是业务流程控制层。
 Encrypt
 Decrypt
 Inspect
+Verify
+Rekey
+Sample
 ```
 
 Application 负责协调：
@@ -188,6 +213,7 @@ Application 负责协调：
 IO
 Format
 Crypto
+Compression
 ```
 
 并根据输入决定 Plaintext 是：
@@ -237,6 +263,9 @@ Reserved
 Header 类型表示逻辑字段；具体二进制布局由显式序列化器实现。
 
 禁止依赖 C++ struct 的内存布局直接写文件。
+
+`format::v1::deserialize` 校验输入长度和 Magic 后还原字段；版本、Flags、Reserved 和
+容器类型等语义由 Metadata 的 `validate_context` 校验。单独还原 Header 不表示格式或认证通过。
 
 ---
 
@@ -359,13 +388,12 @@ Nonce Size
 Tag Size
 Padding Size
 Metadata Size
-Encrypted Raw Offset
 ```
 
-其中：
+载荷偏移由调用方按 Header 大小和 Metadata 长度确定，不是 `MetadataLayout` 的成员：
 
 ```text
-MetadataSize = 实际 Metadata + Padding
+MetadataSize = Metadata Fields + Padding + Authentication Tag
 
 EncryptedRawOffset = 32 + MetadataSize
 ```
@@ -404,7 +432,7 @@ Authentication Tag
 
 # 10. MetadataWriter
 
-MetadataWriter 负责：
+此处表示写入职责，实际入口是 `format::v1::serialize_metadata`，没有单独的 MetadataWriter 类。它负责：
 
 > 按 MetadataLayout 将 Metadata 对象序列化为 FileCrypt Metadata。
 
@@ -423,13 +451,14 @@ Authentication Tag
 
 实际存在的字段取决于当前 Container Type 和 Compression 状态。
 
-Padding 由 MetadataWriter 最终生成。
+Padding 由 `serialize_metadata` 最终生成。
 
 ---
 
 # 11. MetadataReader
 
-MetadataReader 首先根据 Header 中已经可用的信息确定外层布局：
+此处表示读取职责，实际入口是 `format::v1::deserialize_metadata`，没有单独的 MetadataReader 类。
+它首先根据 Header 中已经可用的信息确定外层布局：
 
 ```text
 Version
@@ -472,6 +501,10 @@ Index 的结束由 Metadata 中的 `Index Length` 决定。
 
 Directory Format 不增加第二个 Magic、Version 或独立 Archive Header。
 
+内部 `validate_index_sizes` 在共用校验中分别累计 Index 编码长度和 File Data 总长度。
+公开 `validate_index` 继续返回 File Data 总长度；`serialize_index` 仅按 Index 编码长度预留缓冲区，
+文件内容大小不参与 Index 缓冲区的容量申请。
+
 ---
 
 # 13. Algorithm Registry
@@ -490,12 +523,13 @@ Algorithm Definition 提供至少：
 Key Size
 Nonce Size
 Tag Size
-Cipher implementation
+Max Message Size
 ```
 
 Algorithm Registry 可以同时包含多个 AEAD 算法，例如 AES-GCM 与 XChaCha20-Poly1305。它们是并列的可选实现，并非只能保留一种。每个 `.fcry` 文件通过 Header 中的 Algorithm ID 选择一个具体算法。
 
-MetadataLayout 和 CipherContext 创建流程都使用 Algorithm Registry。
+MetadataLayout 使用协议定义计算布局；Application 的版本实现把协议编号转换为 Crypto 算法后创建 CipherContext。
+Registry 不保存 Botan 对象或密码实现。
 
 ---
 
@@ -514,11 +548,10 @@ KDF Definition 提供至少：
 ```text
 KDF Parameters Size
 Salt Size
-Derived Key Size
-KDF implementation
 ```
 
-MetadataLayout 和 KDF 执行流程都使用 KDF Registry。
+MetadataLayout 使用 KDF Registry 计算布局；Application 的版本实现转换协议参数后调用 Crypto。
+Registry 不保存 KDF 实现。
 
 Derived Key Size 从 Algorithm Definition 的 Key Size 得到，不作为 KDF 独立固定值，也不单独写入 Metadata。v1 的编号和字段长度统一以 `REGISTRY_V1.md` 为准。
 
@@ -538,10 +571,10 @@ Compression Definition 提供至少：
 
 ```text
 Compression Parameters Size
-Compression implementation
 ```
 
 只有 `Flags.Bit14 = 1` 时才查询 Compression Registry。
+Registry 不保存压缩实现；版本流程负责调用独立 Compression 层。
 
 Header 的 `Flags.Bit14` 只表示“是否压缩”；具体 Compression ID 和 Parameters 位于 Metadata。Header 不重复保存具体压缩算法信息。
 当 `Flags.Bit14 = 0` 时，Metadata 中不得出现 Compression 字段，也不查询 Compression Registry。
@@ -559,7 +592,7 @@ update()
 update()
 update()
 ...
-finalize()
+finish()
 ```
 
 加密：
@@ -575,12 +608,12 @@ Ciphertext
 最终：
 
 ```text
-finalize()
+finish()
    ↓
 Authentication Tag
 ```
 
-`finalize()` 返回 Tag。
+`finish()` 返回剩余输出和 Tag；解密时使用传入的 Tag 完成认证，成功结果不返回新 Tag。
 
 CipherContext 不直接：
 
@@ -629,14 +662,16 @@ Compression 层不理解 `.fcry` 文件格式。
 
 # 18. IO 层
 
-IO 层只负责：
+IO 层提供文件与目录能力，包括：
 
 ```text
 read()
 write()
 seek()
-tell()
 size()
+源对象检查与快照复核
+受限临时文件与目录
+无覆盖提交与显式替换
 ```
 
 IO 层不知道：
@@ -660,6 +695,8 @@ Directory Index
 
 ```text
 用户选项
+    ↓
+Application 根据目标版本选择创建实现
     ↓
 读取输入类型
     ↓
@@ -689,7 +726,7 @@ MetadataLayout
     ↓
 构造 AAD
     ↓
-Seek 到 EncryptedRawOffset
+写入 Header 与带占位 Tag 的 Metadata
     ↓
 Plaintext
     ↓
@@ -699,17 +736,17 @@ CipherContext::update()
     ↓
 写 Ciphertext
     ↓
-CipherContext::finalize()
+CipherContext::finish()
     ↓
 得到 Authentication Tag
     ↓
 写入 Metadata 对象
     ↓
-Seek 到 0
+Seek 到 Header 末尾
     ↓
-Write Header
+回写带真实 Tag 的 Metadata
     ↓
-Write Metadata
+Commit
 ```
 
 ---
@@ -717,7 +754,11 @@ Write Metadata
 # 20. Decrypt 流程
 
 ```text
-读取 Header
+读取六字节识别前缀
+    ↓
+Application 选择受支持版本实现，向其提供从起点读取的输入
+    ↓
+读取 v1 Header
     ↓
 验证 Magic / Version / Flags
     ↓
@@ -735,11 +776,11 @@ MetadataLayout
     ↓
 按 Layout 解析完整 Metadata
     ↓
-构造 AAD
+从原始 Header 与 Metadata 字节构造 AAD
     ↓
 Password → KDF → Key
     ↓
-Seek 到 EncryptedRawOffset
+输入当前位置已在载荷起点
     ↓
 CipherContext
     ↓
@@ -763,6 +804,10 @@ Single File / Directory Archive
 ```text
 .fcry
  ↓
+六字节识别前缀
+ ↓
+Application 选择受支持版本实现
+ ↓
 Header
  ↓
 Version / Flags
@@ -777,6 +822,8 @@ Metadata
  ↓
 显示信息
 ```
+
+结构样本可以只有 Header 与 Metadata；信息读取不会把存在载荷或格式解析成功解释为认证成功。
 
 ---
 
@@ -807,12 +854,10 @@ CLI
  │
  ▼
 Application
- ├───────────────┐
- ▼               ▼
-Format          Crypto
- │               │
- ▼               ▼
-IO             Backend
+ ├── Format（版本识别与各版本格式）
+ ├── Crypto → Botan
+ ├── Compression → Zstd
+ └── IO → 平台文件系统接口
 ```
 
 Application 是主要编排者。

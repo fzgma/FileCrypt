@@ -11,11 +11,7 @@ std::uint16_t detect_version(std::span<const std::byte> data) {
     if (data.size() < identification_size || !std::equal(magic.begin(), magic.end(), data.begin())) {
         throw FormatError("FileCrypt 识别前缀无效或不完整");
     }
-    const auto version = static_cast<std::uint16_t>(std::to_integer<unsigned>(data[4]) |
+    return static_cast<std::uint16_t>(std::to_integer<unsigned>(data[4]) |
         (std::to_integer<unsigned>(data[5]) << 8));
-    if (version != 1) {
-        throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
-    }
-    return version;
 }
 }

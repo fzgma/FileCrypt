@@ -1,8 +1,23 @@
 #include <filecrypt/format/v1/directory.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <stdexcept>
+
+namespace {
+bool limit_allocations = false;
+}
+
+/// 在资源回归中拒绝大额分配，避免旧实现实际申请文件数据大小的内存。
+void* operator new(std::size_t size) {
+    if (limit_allocations && size > 65536) throw std::bad_alloc();
+    if (void* memory = std::malloc(size ? size : 1)) return memory;
+    throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 
 using namespace filecrypt::format::v1;
 namespace {
@@ -19,6 +34,24 @@ std::vector<DirectoryEntry> tree() {
         {1, 0, EntryType::file, 0, 3, "a.txt"}, {2, 0, EntryType::directory, 0, 0, "empty"},
         {3, 0, EntryType::directory, 0, 0, "sub"}, {4, 3, EntryType::file, 3, 0, "空 🔑"},
         {5, 3, EntryType::file, 3, 2, "b.bin"}};
+}
+/// 少量条目描述大文件时，Index 编码只分配索引所需内存，不分配 File Data。
+void index_allocation_tests() {
+    constexpr std::uint64_t data_size = std::uint64_t{8} * 1024 * 1024 * 1024;
+    const std::vector<DirectoryEntry> entries{{0, 0xFFFFFFFF, EntryType::directory, 0, 0, "r"},
+        {1, 0, EntryType::file, 0, data_size, "f"}};
+    struct AllocationLimit {
+        AllocationLimit() { limit_allocations = true; }
+        ~AllocationLimit() { limit_allocations = false; }
+    };
+    std::vector<std::byte> bytes;
+    {
+        AllocationLimit limit;
+        bytes = serialize_index(entries);
+    }
+    check(bytes.size() == 56, "Index size depended on File Data length");
+    check(validate_index(entries) == data_size, "Validator lost File Data size");
+    check(deserialize_index(bytes, data_size) == entries, "Large File Data length changed");
 }
 /// 验证独立编码向量、UTF-8、父链、连续数据和运行上限。
 void tests() {
@@ -97,6 +130,6 @@ void tests() {
 }
 /// 运行目录格式测试并通过退出码报告结果。
 int main() {
-    try { tests(); std::cout << "Directory format tests passed\n"; return 0; }
+    try { index_allocation_tests(); tests(); std::cout << "Directory format tests passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

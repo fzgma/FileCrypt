@@ -10,6 +10,33 @@
 #include <stdexcept>
 
 namespace filecrypt::app {
+namespace {
+/// 版本操作只接收公共请求和 IO 能力，不向公共层暴露版本格式对象。
+struct VersionOperations {
+    FileInfo (*inspect)(std::istream&);
+    void (*verify)(std::istream&, std::span<const std::uint8_t>, const crypto::KdfLimits&,
+        const compression::DecompressionLimits&, const directory::Limits&);
+    void (*rekey)(std::istream&, io::OutputTransaction&, std::span<const std::uint8_t>,
+        std::span<const std::uint8_t>, const RekeyOptions&);
+    void (*sample)(const std::filesystem::path&, const SampleOptions&);
+    void (*encrypt)(const std::filesystem::path&, const std::filesystem::path&,
+        std::span<const std::uint8_t>, const EncryptOptions&);
+    std::filesystem::path (*decrypt)(std::istream&, const std::filesystem::path&,
+        std::span<const std::uint8_t>, const crypto::KdfLimits&,
+        const compression::DecompressionLimits&, bool, const directory::Limits&);
+};
+
+/// 集中选择读取和创建所用的版本实现；未知版本不得降级或进入版本专属解析。
+const VersionOperations& operations_for_version(std::uint16_t version) {
+    static constexpr VersionOperations v1_operations{
+        v1::inspect, v1::verify, v1::rekey, v1::sample, v1::encrypt, v1::decrypt};
+    switch (version) {
+    case 1: return v1_operations;
+    default: throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
+    }
+}
+}
+
 /// 持有源句柄完成换密及回读；复核源状态后才发布或替换最终文件。
 void rekey_file(const std::filesystem::path& path, const std::filesystem::path& destination,
     std::span<const std::uint8_t> old_password, std::span<const std::uint8_t> new_password,
@@ -38,14 +65,13 @@ void rekey_file(const std::filesystem::path& path, const std::filesystem::path& 
             if (count == 0) throw io::UnexpectedEndOfInput();
             position += count;
         }
-        const auto version = format::detect_version(prefix);
-        if (version != 1) throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
+        const auto& operations = operations_for_version(format::detect_version(prefix));
         utils::ReaderStreamBuffer buffer([&](std::span<std::byte> bytes) { return source->read(bytes); }, prefix);
         std::istream input(&buffer);
         input.exceptions(std::ios::badbit);
         auto output = options.replace ? std::make_unique<io::OutputTransaction>(output_path, snapshot)
             : std::make_unique<io::OutputTransaction>(output_path);
-        v1::rekey(input, *output, old_password, new_password, options);
+        operations.rekey(input, *output, old_password, new_password, options);
         source->verify_unchanged();
         // Windows 源句柄禁止删除共享，必须先关闭；替换事务在提交前再次核对快照。
         source.reset();
@@ -82,13 +108,10 @@ void verify_file(const std::filesystem::path& path, std::span<const std::uint8_t
         if (!input) throw OperationError(ErrorCode::io_error, "无法打开输入文件");
         std::array<std::byte, format::identification_size> prefix{};
         io::read_exact(input, prefix);
-        const auto version = format::detect_version(prefix);
+        const auto& operations = operations_for_version(format::detect_version(prefix));
         input.seekg(0);
         if (!input) throw OperationError(ErrorCode::io_error, "无法定位输入文件");
-        switch (version) {
-        case 1: v1::verify(input, password, limits, decompression_limits, directory_limits); return;
-        default: throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
-        }
+        operations.verify(input, password, limits, decompression_limits, directory_limits);
     } catch (const crypto::AuthenticationError&) {
         throw OperationError(ErrorCode::authentication_failed, "认证失败，密码错误或文件已损坏");
     } catch (const FormatError& error) {
@@ -119,15 +142,12 @@ FileInfo inspect_file(const std::filesystem::path& path) {
     catch (const io::UnexpectedEndOfInput& error) {
         throw OperationError(ErrorCode::invalid_format, error.what());
     }
-    const auto version = format::detect_version(prefix);
+    const auto& operations = operations_for_version(format::detect_version(prefix));
     input.seekg(0);
     if (!input) {
         throw OperationError(ErrorCode::io_error, "无法定位输入文件");
     }
-    switch (version) {
-    case 1: return v1::inspect(input);
-    default: throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
-    }
+    return operations.inspect(input);
 }
 
 /// 将已分类的信息读取失败返回给调用者，保留原实现与其他异常的传播。
@@ -143,15 +163,13 @@ std::expected<FileInfo, Error> try_inspect_file(const std::filesystem::path& pat
 
 /// 根据创建选项的版本分发样本流程，未知版本不降级。
 void generate_sample(const std::filesystem::path& path, const SampleOptions& options) {
-    switch (options.version) {
-    case 1: v1::sample(path, options); return;
-    default: throw std::invalid_argument("Unsupported FileCrypt version");
-    }
+    operations_for_version(options.version).sample(path, options);
 }
 
 /// 校验输入类型并分发真实文件加密到显式指定的协议版本。
 void encrypt_file(const std::filesystem::path& input, const std::filesystem::path& output,
     std::span<const std::uint8_t> password, const EncryptOptions& options) {
+    const auto& operations = operations_for_version(options.version);
     io::validate_source_path(input);
     const auto snapshot = io::inspect_source(input);
     // 单文件扩展名以用户输入为准，避免 Windows absolute() 消去尾部句点。
@@ -160,10 +178,7 @@ void encrypt_file(const std::filesystem::path& input, const std::filesystem::pat
         source = std::filesystem::absolute(input).lexically_normal();
         if (source.filename().empty() && source != source.root_path()) source = source.parent_path();
     }
-    switch (options.version) {
-    case 1: v1::encrypt(source, output, password, options); return;
-    default: throw std::invalid_argument("Unsupported FileCrypt version");
-    }
+    operations.encrypt(source, output, password, options);
 }
 
 /// 在最小识别前缀确认版本后分发真实文件解密。
@@ -181,14 +196,11 @@ std::filesystem::path decrypt_file(const std::filesystem::path& path, const std:
     }
     std::array<std::byte, format::identification_size> prefix{};
     io::read_exact(input, prefix);
-    const auto version = format::detect_version(prefix);
+    const auto& operations = operations_for_version(format::detect_version(prefix));
     input.seekg(0);
     if (!input) {
         throw std::runtime_error("Cannot seek input file");
     }
-    switch (version) {
-    case 1: return v1::decrypt(input, output, password, limits, decompression_limits, restore_extension, directory_limits);
-    default: throw std::invalid_argument("Unsupported FileCrypt version");
-    }
+    return operations.decrypt(input, output, password, limits, decompression_limits, restore_extension, directory_limits);
 }
 }

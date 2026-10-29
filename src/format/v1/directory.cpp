@@ -60,8 +60,14 @@ void validate_entry_name(std::string_view name) {
     }
 }
 
-/// 校验有序 ID、名称、连续数据及完整父链，返回 File Data 总长度。
-std::uint64_t validate_index(std::span<const DirectoryEntry> entries, const directory::Limits& limits) {
+namespace {
+struct IndexSizes {
+    std::uint64_t data_size;
+    std::uint64_t encoded_size;
+};
+
+/// 共用完整校验，分别累计 File Data 长度与 Index 编码长度。
+IndexSizes validate_index_sizes(std::span<const DirectoryEntry> entries, const directory::Limits& limits) {
     require(!entries.empty(), "Directory Index is empty");
     require_policy(entries.size() <= limits.max_entries, "Directory Entry count exceeds policy");
     require(entries[0].id == 0 && entries[0].parent_id == 0xFFFFFFFF && entries[0].type == EntryType::directory,
@@ -123,12 +129,18 @@ std::uint64_t validate_index(std::span<const DirectoryEntry> entries, const dire
             state[node] = 2;
         }
     }
-    return data_size;
+    return {data_size, encoded_size};
+}
+}
+
+/// 校验有序 ID、名称、连续数据及完整父链，返回 File Data 总长度。
+std::uint64_t validate_index(std::span<const DirectoryEntry> entries, const directory::Limits& limits) {
+    return validate_index_sizes(entries, limits).data_size;
 }
 
 /// 校验后编码 Index，名称长度生成最短 unsigned LEB128 表示。
 std::vector<std::byte> serialize_index(std::span<const DirectoryEntry> entries, const directory::Limits& limits) {
-    const auto encoded_size = validate_index(entries, limits);
+    const auto encoded_size = validate_index_sizes(entries, limits).encoded_size;
     std::vector<std::byte> bytes;
     require_policy(encoded_size <= bytes.max_size(), "Directory Index exceeds container capacity");
     bytes.reserve(static_cast<std::size_t>(encoded_size));

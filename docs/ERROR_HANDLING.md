@@ -88,6 +88,12 @@ CLI 消费 `expected`。返回类型体现的是已分类失败，不承诺任�
 应用边界只转换 `FormatError` 和 `OperationError`，内部继续使用原异常接口。
 空路径返回 `invalid_argument`，同时保留旧接口的 `std::runtime_error` 捕获约定。
 
+当前版本识别与支持判断分开：`format::detect_version` 对正确 Magic 的完整前缀返回版本值，
+未知版本由 Application 的 `operations_for_version` 返回 `unsupported_format`；
+`inspect_file` / `try_inspect_file` 的未知版本类别与异常基类保持不变。
+`encrypt` 和 `sample` 也使用同一选择入口，未知目标版本在任何输入路径检查或输出创建前失败，
+统一抛出带 `unsupported_format` 的 `FormatError`，仍可由 `std::invalid_argument` 捕获。
+
 IO 的 `UnexpectedEndOfInput` 表示字段未读满，应用层将其映射为 `invalid_format`。
 `read_exact` 和非消耗前瞻 `has_data` 优先检查 `badbit`，避免将读取故障误报为 EOF。
 读取期间临时启用 `badbit` 异常以传播流缓冲区的分配失败，结束时恢复调用者的异常掩码。

@@ -12,6 +12,8 @@ FileCrypt 各协议版本共用前六字节：`FCRY`（4 bytes）和 Little-Endi
 `uint16 Version`（2 bytes）。分发器只读取这个前缀，再调用对应版本实现；
 六字节之后的布局、Registry、AAD 和载荷模型由各版本独立定义。
 当前只支持版本 1，未知版本必须明确失败，不按 v1 尝试解析。
+实现中，Format 的 `detect_version` 只解释前缀并返回版本值；程序是否支持该版本及操作实现的选择
+集中在 Application 的 `operations_for_version`。识别成功不代表完整格式合法或密码学认证通过。
 
 FileCrypt v1 使用**单 AEAD 消息**模型。
 
