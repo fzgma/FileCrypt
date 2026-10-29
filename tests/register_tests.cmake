@@ -1,5 +1,6 @@
 # Single source of test commands, labels and timeouts.
 add_test(NAME format_header COMMAND ${FILECRYPT_TEST_RUNNER} "${header_test_command}")
+add_test(NAME format_v2_header COMMAND ${FILECRYPT_TEST_RUNNER} "${v2_header_test_command}")
 add_test(NAME format_metadata COMMAND ${FILECRYPT_TEST_RUNNER} "${metadata_test_command}")
 add_test(NAME format_aad COMMAND ${FILECRYPT_TEST_RUNNER} "${aad_test_command}")
 add_test(NAME format_detect COMMAND ${FILECRYPT_TEST_RUNNER} "${detect_test_command}")
@@ -7,7 +8,7 @@ add_test(NAME crypto_core COMMAND ${FILECRYPT_TEST_RUNNER} "${crypto_test_comman
 add_test(NAME compression_core COMMAND ${FILECRYPT_TEST_RUNNER} "${compression_test_command}")
 add_test(NAME format_directory COMMAND ${FILECRYPT_TEST_RUNNER} "${directory_test_command}")
 add_test(NAME format_expected COMMAND ${FILECRYPT_TEST_RUNNER} "${expected_test_command}")
-set_tests_properties(format_header format_metadata format_aad format_detect crypto_core compression_core format_directory
+set_tests_properties(format_header format_v2_header format_metadata format_aad format_detect crypto_core compression_core format_directory
     format_expected PROPERTIES LABELS "unit")
 add_test(NAME cli_info COMMAND "${CMAKE_COMMAND}"
     "-DFILECRYPT=${filecrypt_command}"

@@ -56,6 +56,7 @@ inline void print_help(std::string_view topic = {}) {
 
 查看格式、算法、压缩、文件类型及 KDF 等公开信息。
 不读取密码，也不验证认证；文件路径按原样使用。
+v2 仅检查公共头、读取 KDF 参数及核对公开长度边界，不读取 Manifest 或验证 Data；类型需解锁后才能获知。
 )"sv},
         {"verify", R"(用法：filecrypt verify|-v <文件> [资源上限]
 
@@ -85,13 +86,19 @@ inline void print_help(std::string_view topic = {}) {
 )"sv},
         {"sample", R"(用法：filecrypt sample <输出> [选项]
 
+  --legacy                   生成 v1 示例（默认 v2）
   algorithm, -a aes|xchacha   算法，默认 aes
   directory                  生成目录格式示例
   compress, -z               标记 Zstandard 压缩
   no-compress                不压缩（默认）
 
 算法也接受 aes-256-gcm 和 xchacha20-poly1305。
-仅生成 Header 与 Metadata，不执行加密；输出路径按原样使用。
+默认生成 v2 公共头与最小 Manifest；--legacy 生成 v1 Header 与 Metadata。
+v2 示例可指定 memory-kib N、iterations N、parallelism N，显式指定任一项即写入末尾 12 字节 KDF Footer。
+未指定项采用 v2 默认值 65536 KiB、3 次、5 lanes；无自定义参数时不写 Footer。
+这些参数仅用于展示，不执行 KDF；--legacy 不接受自定义参数。
+密码学字段为占位字节，v2 Manifest 载荷为明文布局示意；未执行加密，不可解密。
+输出路径按原样使用，拒绝覆盖已有文件。
 )"sv},
         {"help", R"(用法：filecrypt help [完整命令名|limits]
       filecrypt -h

@@ -15,8 +15,8 @@ void print_info(const std::filesystem::path& path, const filecrypt::app::FileInf
     if (info.compressed) {
         std::println("压缩算法：{}", info.compression);
     }
-    std::println("目录：{}", info.directory ? "是" : "否");
-    std::println("文件类型：{}", info.file_type);
+    std::println("目录：{}", info.directory.has_value() ? (*info.directory ? "是" : "否") : "未知（需解锁）");
+    std::println("文件类型：{}", info.file_type.value_or("未知（需解锁）"));
     std::println("密钥派生：{}", info.kdf);
     for (const auto& [name, value] : info.details) {
         std::println("{}：{}", name, value);

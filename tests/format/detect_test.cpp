@@ -56,7 +56,8 @@ int main() {
             filecrypt::app::SampleOptions options;
             options.version = static_cast<std::uint16_t>(version);
             // 空路径不会被访问，未知版本必须在任何文件操作之前拒绝。
-            require_unsupported([&] { filecrypt::app::generate_sample({}, options); });
+            if (version != 2)
+                require_unsupported([&] { filecrypt::app::generate_sample({}, options); });
             filecrypt::app::EncryptOptions encrypt_options;
             encrypt_options.version = static_cast<std::uint16_t>(version);
             constexpr std::array<std::uint8_t, 1> password{1};

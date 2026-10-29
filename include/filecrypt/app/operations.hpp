@@ -5,6 +5,7 @@
 #include <vector>
 #include <utility>
 #include <expected>
+#include <optional>
 #include <filecrypt/error.hpp>
 #include <filecrypt/crypto/crypto.hpp>
 #include <filecrypt/compression/compression.hpp>
@@ -16,19 +17,28 @@ struct FileInfo {
     std::string algorithm;
     bool compressed;
     std::string compression;
-    bool directory;
-    std::string file_type;
+    // 未解锁的 v2 无法获知这些字段；空值与明确的“否”或 Unknown 不同。
+    std::optional<bool> directory;
+    std::optional<std::string> file_type;
     std::string kdf;
     std::vector<std::pair<std::string, std::string>> details;
     bool has_payload;
     bool authenticated{false};
 };
 
+struct SampleKdfParameters {
+    std::optional<std::uint32_t> memory_kib;
+    std::optional<std::uint32_t> iterations;
+    std::optional<std::uint32_t> parallelism;
+};
+
 struct SampleOptions {
-    std::uint16_t version{1};
+    std::uint16_t version{2};
     std::string algorithm{"aes-256-gcm"};
     bool directory{false};
     bool compressed{false};
+    // 仅 v2 示例使用；显式指定（即使等于默认值）也写入 Footer，不执行 KDF。
+    std::optional<SampleKdfParameters> kdf;
 };
 
 struct EncryptOptions {

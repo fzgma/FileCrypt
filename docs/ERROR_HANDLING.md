@@ -83,13 +83,17 @@ CLI 消费 `expected`。返回类型体现的是已分类失败，不承诺任�
     const std::filesystem::path& path);
 ```
 
-调用流程：CLI `info` → `try_inspect_file` → 现有版本分发及 v1 信息读取。
+调用流程：CLI `info` → `try_inspect_file` → 版本分发及 v1 或 v2 公共信息读取。
 原 `inspect_file` 异常接口继续保留，共享同一信息读取实现；不复制一套协议解析逻辑。
 应用边界只转换 `FormatError` 和 `OperationError`，内部继续使用原异常接口。
 空路径返回 `invalid_argument`，同时保留旧接口的 `std::runtime_error` 捕获约定。
 
 当前版本识别与支持判断分开：`format::detect_version` 对正确 Magic 的完整前缀返回版本值，
 未知版本由 Application 的 `operations_for_version` 返回 `unsupported_format`；
+已注册版本尚未实现的操作也在同一入口返回 `unsupported_format`。当前 v2 支持占位 `sample` 与无密码 `info`，
+真实加解密、验证及换密仍未实现；仅有版本为 2 的识别前缀时，`info` 返回截断格式错误，不再误报为版本不支持。
+v2 接受 Flags `0x0000` 至 `0x0003`，未知 Suite 或其余 Flags 返回 `unsupported_format`；公共头截断、非零 Padding、非法 Metadata Length 或自定义模式下记录边界未留足 12 字节 Footer 返回 `invalid_format`；
+文件长度查询、Footer 定位或流位置恢复失败返回 `io_error`。无密码 info 仅读取规范默认参数或未经认证的 Footer 参数，不执行 KDF 合法性和资源策略检查、HMAC、包装或记录认证。
 `inspect_file` / `try_inspect_file` 的未知版本类别与异常基类保持不变。
 `encrypt` 和 `sample` 也使用同一选择入口，未知目标版本在任何输入路径检查或输出创建前失败，
 统一抛出带 `unsupported_format` 的 `FormatError`，仍可由 `std::invalid_argument` 捕获。

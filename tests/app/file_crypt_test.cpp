@@ -14,6 +14,8 @@
 #include <cstdio>
 #include "fixture.hpp"
 #include "inspect_test.hpp"
+#include "sample_test.hpp"
+#include "v2_inspect_test.hpp"
 #ifdef _WIN32
     #include "../platform/win32_resource_test.hpp"
 #endif
@@ -84,7 +86,7 @@ void file_tests(const std::filesystem::path& directory) {
             app::encrypt_file(source, encrypted, password, options);
             const auto original = read_file(encrypted);
             const auto info = app::inspect_file(encrypted);
-            check(!info.compressed && !info.directory && !info.authenticated,
+            check(!info.compressed && info.directory == false && !info.authenticated,
                 "Encrypted file information mismatch");
             check(original.size() == size + 32 + (algorithm == crypto::Algorithm::aes256_gcm ? 64 : 80),
                 "Encrypted file size mismatch");
@@ -205,7 +207,7 @@ void compressed_file_tests(const std::filesystem::path& directory) {
             app::encrypt_file(source, encrypted, password, options);
             const auto original = read_file(encrypted);
             const auto info = app::inspect_file(encrypted);
-            check(info.compressed && !info.directory && !info.authenticated && info.compression == "Zstandard",
+            check(info.compressed && info.directory == false && !info.authenticated && info.compression == "Zstandard",
                 "Compressed file information mismatch");
             if (size >= 65536) {
                 check(original.size() < size, "Compression did not reduce repeated input");
@@ -428,6 +430,8 @@ int main(int argc, char** argv) {
         check(argc == 2, "Missing test directory");
         const auto directory = test_fixture::create(argv[1]);
         test_inspect::run(directory);
+        test_sample::run(directory);
+        test_v2_inspect::run(directory);
         test_verify::run(directory);
         test_rekey::run(directory);
         test_output_replace::run(directory);

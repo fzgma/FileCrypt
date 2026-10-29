@@ -1,13 +1,13 @@
 # FileCrypt Architecture
 
 **架构：版本隔离与共享基础能力**
-**状态：当前实现与架构约束；v2 协议和接口尚未确定**
+**状态：当前实现与架构约束；v2 格式及 KDF/Footer 补充已有设计基线，完整读写接口与实现尚未完成**
 
 错误类型、模块间传递边界与 CLI `info` 的 expected 实现见 [错误语义与试点评估](ERROR_HANDLING.md)。首批已接入格式校验和信息读取，保留原异常接口与本架构的版本分发、认证及事务规则。
 
 本文定义 FileCrypt 程序内部架构。
 
-现有版本规范与实现说明位于 [v1 文档](v1/README.md)，后续设计位于 [v2 文档](v2/README.md)。下文涉及具体加解密流程的实现状态仍指 v1；v2 尚未编码，不把其分块认证或密钥包装作为当前已有能力。
+现有版本规范与实现说明位于 [v1 文档](v1/README.md)，后续设计位于 [v2 文档](v2/README.md)。下文涉及具体加解密流程的实现状态仍指 v1；v2 已实现 `sample` 布局示例和无密码 `info` 公共头读取，其分块认证、密钥包装及真实加密容器读写仍未实现。
 
 `verify_file` 通过版本分发复用解密的前缀读取及完整认证，不提供最终输出路径。普通未压缩文件直接丢弃明文；压缩或目录载荷使用 IO 层不可提交的受限临时文件，认证成功后才解压、校验目录索引。目录协议校验由 `validate_directory_payload` 与恢复流程共用，目标文件系统的名称限制仅在实际恢复时应用。
 
@@ -75,16 +75,24 @@ include/filecrypt/
     app/operations.hpp          公共操作与展示结果
     format/detect.hpp           六字节版本识别
     format/v1/                  v1 Header、Metadata、Registry
+    format/v2/header.hpp        v2 公共头字段与布局
+    format/v2/kdf.hpp           v2 默认 KDF 参数与 Footer 字段
     io/file.hpp                 共享文件操作
 src/
     main.cpp                    平台程序入口
     cli/                        参数、命令与展示
     app/operations.cpp          公共操作与集中版本选择
-    app/v1/operations.cpp       v1 信息读取与样本流程
+    app/v1/operations.cpp       v1 信息读取
+    app/v1/sample.cpp           v1 格式示例生成
+    app/v2/sample.cpp           v2 格式示例生成
+    app/v2/operations.cpp       v2 未认证公共信息读取
     app/v1/crypt.cpp            v1 加解密、验证与换密
     app/v1/directory.cpp        v1 目录扫描与恢复
     format/detect.cpp
     format/v1/
+    format/v2/sample.cpp        v2 示例字节编码
+    format/v2/header.cpp        v2 公共头编解码与结构校验
+    format/v2/kdf.cpp           v2 KDF 参数三元组编解码
     io/
     platform/
 tests/
@@ -98,10 +106,10 @@ Application 读取 `FCRY + uint16 Version` 后分发，不能先把未知版本�
 它不维护程序支持的版本列表，不检查六字节以后的布局，也不执行认证。
 
 `src/app/operations.cpp` 内部的 `operations_for_version` 集中维护版本与 `VersionOperations`
-操作集合的映射，当前只注册 v1。`info`、`verify`、`decrypt`、`rekey` 根据识别值选择实现；
+操作集合的映射，v1 提供全部操作，v2 当前提供 `sample` 和 `info`。`info`、`verify`、`decrypt`、`rekey` 根据识别值选择实现；
 `encrypt`、`sample` 根据选项中的目标版本调用同一选择函数。不支持的版本统一抛出
-`FormatError(unsupported_format)`，不降级，也不创建输出；创建操作在检查输入路径前就完成版本选择。
-当前注册项包含全部六个操作，不引入插件注册或未来版本的能力体系。
+`FormatError(unsupported_format)`；已注册版本尚未实现的操作返回同类错误，不降级，也不创建输出。
+选择函数同时接收所需操作的成员指针，检查对应函数是否存在后返回可调用实现；创建操作在检查输入路径前就完成选择。
 
 前缀读取与流交接仍由各公共操作完成：信息读取、验证和解密在同一 `ifstream` 上恢复到起点，
 换密通过 `SourceFile` 读取并由 `ReaderStreamBuffer` 重放前缀，保留源句柄保护。
@@ -109,19 +117,32 @@ v1 操作接收从文件起点读取的流；v1 的 `validate_context` 继续独
 该检查属于 v1 格式契约，不是全程序的版本支持列表。
 
 识别成功、格式结构合法、完整认证成功、载荷检查成功和输出发布是不同阶段。
-识别结果只用于路由；`info` 保持 `authenticated == false`，`has_payload` 只表示存在后续字节。
+识别结果只用于路由；无密码 `info` 保持 `authenticated == false`，`has_payload` 只表示声明的元数据边界后存在字节（v2 扣除 Flags 指示的 Footer），
+不证明那些字节是合法或已认证的载荷。
 
 v1 的字段布局、Registry 和 AAD 实现属于 `filecrypt::format::v1`；未来版本独立新增模块，
-不复用 v1 的裸协议编号或强制继承 v1 解析对象。当前不创建 v2 空目录。
+不复用 v1 的裸协议编号或强制继承 v1 解析对象。`format/v2/header.cpp` 提供 `Header`、`HeaderLayout`、
+`serialize_header` 与 `deserialize_header`，统一检查 Suite、Flags、精确头长度、零填充及 Metadata Length 大于公共头长度。
+它不验证 HMAC、不解包 DEK，也不依赖 IO 或密码模块。`format/v2/sample.cpp` 复用公共头编码并写入最小 Manifest，
+不调用 v1 Registry、Metadata 或目录编码器；它不是生产容器写入器。
+`format/v2/kdf.cpp` 独立编码和解码 12 字节 KDF 参数三元组，默认值由 v2 [格式补充规范](v2/FORMAT_ADDITION.md)规定为 65536 KiB、3 次、5 lanes；不执行 KDF、认证或资源策略检查。
 
-公开 `FileInfo` 只包含展示信息，不暴露 Header、Metadata 或协议偏移。
+`app/v2/operations.cpp::inspect` 接收从起点读取的可定位输入，先读取 9 字节确定套件布局，再读满 128 或 144 字节公共头。
+使用同一流查询文件长度，根据 Flags Bit 1 决定是否读取 EOF 的 12 字节 Footer，并检查 Metadata Length 不超过扣除 Footer 后的记录区域；不扫描或解析 Manifest，不按未认证长度分配内存。
+公开显示 KDF 参数及来源：规范默认值或未经认证的 Footer。此读取不代表参数通过了 KDF 合法性或本地资源策略检查，也不会执行 KDF；目录及文件类型未知，不从示例的明文载荷推断。
+
+公开 `FileInfo` 只包含展示信息，不暴露 Header、Metadata 或协议偏移。`directory` 与 `file_type` 使用可选值，
+区分未知与明确的非目录、Unknown 类型；v1 继续填入原有值，CLI 保持原展示，v2 无密码信息显示需解锁。
 
 `format/v1/aad.hpp` 提供两种 `build_aad` 入口：创建时序列化逻辑对象，
 读取时校验原始 Header 与完整 Metadata 后直接拼接原始字节。
 结果固定为 Header + Metadata[0 : TagOffset]，Padding 只包含一次，Tag 不参与。
 对象入口允许 Tag 占位，真实 Tag 写回后 AAD 不变；原始 Header 输入必须恰好 32 bytes。
-`SampleOptions` 和 `EncryptOptions` 显式携带创建版本，默认 v1；`rekey` 保持源文件版本，
-不会随默认创建版本变化而升级格式。
+`SampleOptions` 和 `EncryptOptions` 显式携带创建版本，示例默认 v2，真实加密默认 v1；
+CLI `sample --legacy` 选择 v1。v2 示例表示空文件或空目录，无 Data；默认参数模式的 Metadata Length 等于文件长度，自定义参数模式等于文件长度减 12。
+`SampleOptions::kdf` 保存显式参数，版本应用层补齐未指定项；v2 sample 设置 Bit 1 并追加 Footer，v1 sample 拒绝该选项。CLI 的示例参数沿用 `memory-kib`、`iterations`、`parallelism` 拼写，不确定未来 v2 encrypt 接口。
+Manifest 载荷为明文布局示意，Salt、Wrap Nonce、Wrapped DEK、Header HMAC 及 Manifest Tag 均为零占位，不可验证或解密。
+`rekey` 保持源文件版本，不会随默认创建版本变化而升级格式。
 CLI 的文件操作通过 Application；密码输入等终端能力由 CLI 调用对应模块。
 Application 调用 Format、Crypto、Compression 和 IO；这些基础模块不依赖 v1 应用实现，Format、IO 彼此独立。
 

@@ -95,7 +95,7 @@ void error_tests(const std::filesystem::path& path) {
         auto changed = bytes;
         switch (field) {
         case 0: changed[0] = std::byte{0}; break;
-        case 1: changed[4] = std::byte{2}; break;
+        case 1: changed[4] = std::byte{3}; break;
         case 2: changed[8] = std::byte{3}; break;
         case 3: changed[10] = std::byte{0x25}; changed[11] = std::byte{0}; break;
         case 4: changed[10] = std::byte{0xFF}; break;
@@ -129,9 +129,10 @@ void version_dispatch_tests(const std::filesystem::path& path) {
         const std::array prefix{std::byte{'F'}, std::byte{'C'}, std::byte{'R'}, std::byte{'Y'},
             static_cast<std::byte>(version & 255), static_cast<std::byte>(version >> 8)};
         write_fixture(path, prefix);
-        unsupported([&] { (void)app::inspect_file(path); });
+        if (version != 2) unsupported([&] { (void)app::inspect_file(path); });
         const auto info = app::try_inspect_file(path);
-        check(!info && info.error().code == ErrorCode::unsupported_format, "Info version category changed");
+        check(!info && info.error().code == (version == 2 ? ErrorCode::invalid_format : ErrorCode::unsupported_format),
+            "Info version category changed");
         unsupported([&] { app::verify_file(path, password); });
         unsupported([&] { (void)app::decrypt_file(path, output, password); });
         unsupported([&] { app::rekey_file(path, output, password, password); });

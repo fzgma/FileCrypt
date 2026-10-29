@@ -117,7 +117,7 @@ void tests(const std::filesystem::path& base) {
             std::filesystem::remove(encrypted); std::filesystem::remove_all(output);
             app::encrypt_file(source, encrypted, password, opts);
             const auto info = app::inspect_file(encrypted);
-            check(info.directory && info.compressed == compressed && info.file_type == "N/A", "Directory public info mismatch");
+            check(info.directory == true && info.compressed == compressed && info.file_type == "N/A", "Directory public info mismatch");
             check(app::decrypt_file(encrypted, output, password, opts.limits, {}, true) == output, "Directory output got file suffix");
             check(inventory(output) == expected, "Directory tree roundtrip mismatch");
             check(!std::filesystem::exists(output / source.filename()), "Unexpected extra original Root directory");

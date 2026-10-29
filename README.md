@@ -63,9 +63,22 @@ Linux 发布目标为 x86-64、glibc 2.34+，暂不支持 Alpine/musl。
 | `password` | `-g` | 生成随机密码 |
 | `help` | — | 查看总览或指定命令帮助 |
 | `-h` | — | 查看总览 |
-| `sample` | — | 生成格式示例，不执行真实加密 |
+| `sample` | — | 生成 v2 格式示例，`--legacy` 生成 v1；不执行真实加密 |
 
 详细用法使用 `filecrypt help <完整命令名>`，资源上限使用 `filecrypt help limits`；帮助目标不接受命令简写，`-h` 不接受参数。
+
+`filecrypt sample example.fcry` 默认写入 v2 公共头和最小 Manifest，表示空文件；加 `directory` 表示空目录。Manifest 载荷为明文布局示意，密码学字段为占位字节，不能验证或解密。使用 `filecrypt sample example-v1.fcry --legacy` 生成原有 v1 Header 与 Metadata 示例。
+
+v2 示例遵循[格式补充规范](docs/v2/FORMAT_ADDITION.md)：未指定 KDF 参数时使用规范默认值（65536 KiB、3 次、5 lanes），文件不写 Footer。显式指定 `memory-kib`、`iterations` 或 `parallelism` 任一项时，未指定项沿用 v2 默认值，设置 Flags Bit 1，并在 EOF 写入 12 字节小端参数 Footer；即使显式参数等于默认值也写入 Footer。无 Data 的示例中，`Metadata Length` 指向 Manifest 末尾，不包含 Footer。
+
+```text
+filecrypt sample custom.fcry memory-kib 8192 iterations 1 parallelism 1
+filecrypt sample directory.fcry directory -a xchacha -z iterations 4
+```
+
+这些参数仅用于 `sample` 字节布局展示，不运行 KDF，也不决定未来 v2 `encrypt` 的参数接口。`--legacy` 拒绝自定义 KDF 参数，保留原 v1 示例布局。
+
+`filecrypt info example.fcry` 可查看 v2 公共头信息、KDF 参数及来源，并核对扣除 Footer 后的公开长度边界；目录与文件类型显示为“未知（需解锁）”。Footer 不计为 Data 载荷。公开字段未经认证，成功不表示 Manifest、Data 或整份容器有效，也不会把示例中的明文布局当作已解锁信息。
 
 ### 算法与压缩
 
@@ -149,7 +162,7 @@ Visual Studio 等多配置生成器构建时增加 `--config Release`，测试�
 
 ## 6. 文档
 
-当前程序实现 v1；v2 仍处于设计阶段，相关功能尚未实现。
+真实文件加解密、验证和换密仍只支持 v1；v2 已实现 `sample` 布局示例及无密码 `info` 公共头读取，尚无认证解锁或真实加密容器读写流程。
 
 - [文档导航](docs/README.md)
 - [v1 文档目录](docs/v1/README.md)

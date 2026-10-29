@@ -4,6 +4,7 @@
 #include <filecrypt/io/source.hpp>
 #include <filecrypt/io/output.hpp>
 #include "v1/operations.hpp"
+#include "v2/operations.hpp"
 #include "../utils/reader_stream.hpp"
 #include <array>
 #include <fstream>
@@ -26,14 +27,22 @@ struct VersionOperations {
         const compression::DecompressionLimits&, bool, const directory::Limits&);
 };
 
-/// 集中选择读取和创建所用的版本实现；未知版本不得降级或进入版本专属解析。
-const VersionOperations& operations_for_version(std::uint16_t version) {
+/// 集中选择指定版本的操作；尚未实现的操作与未知版本均不得降级。
+template<typename Operation>
+Operation operations_for_version(std::uint16_t version, Operation VersionOperations::* member) {
     static constexpr VersionOperations v1_operations{
         v1::inspect, v1::verify, v1::rekey, v1::sample, v1::encrypt, v1::decrypt};
+    static constexpr VersionOperations v2_operations{.inspect = v2::inspect, .sample = v2::sample};
+    const VersionOperations* operations{};
     switch (version) {
-    case 1: return v1_operations;
+    case 1: operations = &v1_operations; break;
+    case 2: operations = &v2_operations; break;
     default: throw FormatError("不支持的 FileCrypt 格式版本", ErrorCode::unsupported_format);
     }
+    const auto operation = operations->*member;
+    if (!operation)
+        throw FormatError("此 FileCrypt 格式版本尚不支持该操作", ErrorCode::unsupported_format);
+    return operation;
 }
 }
 
@@ -65,13 +74,13 @@ void rekey_file(const std::filesystem::path& path, const std::filesystem::path& 
             if (count == 0) throw io::UnexpectedEndOfInput();
             position += count;
         }
-        const auto& operations = operations_for_version(format::detect_version(prefix));
+        const auto rekey = operations_for_version(format::detect_version(prefix), &VersionOperations::rekey);
         utils::ReaderStreamBuffer buffer([&](std::span<std::byte> bytes) { return source->read(bytes); }, prefix);
         std::istream input(&buffer);
         input.exceptions(std::ios::badbit);
         auto output = options.replace ? std::make_unique<io::OutputTransaction>(output_path, snapshot)
             : std::make_unique<io::OutputTransaction>(output_path);
-        operations.rekey(input, *output, old_password, new_password, options);
+        rekey(input, *output, old_password, new_password, options);
         source->verify_unchanged();
         // Windows 源句柄禁止删除共享，必须先关闭；替换事务在提交前再次核对快照。
         source.reset();
@@ -108,10 +117,10 @@ void verify_file(const std::filesystem::path& path, std::span<const std::uint8_t
         if (!input) throw OperationError(ErrorCode::io_error, "无法打开输入文件");
         std::array<std::byte, format::identification_size> prefix{};
         io::read_exact(input, prefix);
-        const auto& operations = operations_for_version(format::detect_version(prefix));
+        const auto verify = operations_for_version(format::detect_version(prefix), &VersionOperations::verify);
         input.seekg(0);
         if (!input) throw OperationError(ErrorCode::io_error, "无法定位输入文件");
-        operations.verify(input, password, limits, decompression_limits, directory_limits);
+        verify(input, password, limits, decompression_limits, directory_limits);
     } catch (const crypto::AuthenticationError&) {
         throw OperationError(ErrorCode::authentication_failed, "认证失败，密码错误或文件已损坏");
     } catch (const FormatError& error) {
@@ -142,12 +151,12 @@ FileInfo inspect_file(const std::filesystem::path& path) {
     catch (const io::UnexpectedEndOfInput& error) {
         throw OperationError(ErrorCode::invalid_format, error.what());
     }
-    const auto& operations = operations_for_version(format::detect_version(prefix));
+    const auto inspect = operations_for_version(format::detect_version(prefix), &VersionOperations::inspect);
     input.seekg(0);
     if (!input) {
         throw OperationError(ErrorCode::io_error, "无法定位输入文件");
     }
-    return operations.inspect(input);
+    return inspect(input);
 }
 
 /// 将已分类的信息读取失败返回给调用者，保留原实现与其他异常的传播。
@@ -163,13 +172,13 @@ std::expected<FileInfo, Error> try_inspect_file(const std::filesystem::path& pat
 
 /// 根据创建选项的版本分发样本流程，未知版本不降级。
 void generate_sample(const std::filesystem::path& path, const SampleOptions& options) {
-    operations_for_version(options.version).sample(path, options);
+    operations_for_version(options.version, &VersionOperations::sample)(path, options);
 }
 
 /// 校验输入类型并分发真实文件加密到显式指定的协议版本。
 void encrypt_file(const std::filesystem::path& input, const std::filesystem::path& output,
     std::span<const std::uint8_t> password, const EncryptOptions& options) {
-    const auto& operations = operations_for_version(options.version);
+    const auto encrypt = operations_for_version(options.version, &VersionOperations::encrypt);
     io::validate_source_path(input);
     const auto snapshot = io::inspect_source(input);
     // 单文件扩展名以用户输入为准，避免 Windows absolute() 消去尾部句点。
@@ -178,7 +187,7 @@ void encrypt_file(const std::filesystem::path& input, const std::filesystem::pat
         source = std::filesystem::absolute(input).lexically_normal();
         if (source.filename().empty() && source != source.root_path()) source = source.parent_path();
     }
-    operations.encrypt(source, output, password, options);
+    encrypt(source, output, password, options);
 }
 
 /// 在最小识别前缀确认版本后分发真实文件解密。
@@ -196,11 +205,11 @@ std::filesystem::path decrypt_file(const std::filesystem::path& path, const std:
     }
     std::array<std::byte, format::identification_size> prefix{};
     io::read_exact(input, prefix);
-    const auto& operations = operations_for_version(format::detect_version(prefix));
+    const auto decrypt = operations_for_version(format::detect_version(prefix), &VersionOperations::decrypt);
     input.seekg(0);
     if (!input) {
         throw std::runtime_error("Cannot seek input file");
     }
-    return operations.decrypt(input, output, password, limits, decompression_limits, restore_extension, directory_limits);
+    return decrypt(input, output, password, limits, decompression_limits, restore_extension, directory_limits);
 }
 }

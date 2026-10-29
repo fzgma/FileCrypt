@@ -1,6 +1,9 @@
 add_executable(header_test format/v1/header_test.cpp)
 target_link_libraries(header_test PRIVATE FileCrypt::Format)
 
+add_executable(v2_header_test format/v2/header_test.cpp)
+target_link_libraries(v2_header_test PRIVATE FileCrypt::Format)
+
 add_executable(metadata_test format/v1/metadata_test.cpp)
 target_link_libraries(metadata_test PRIVATE FileCrypt::Format)
 
@@ -24,14 +27,14 @@ add_executable(expected_test format/expected_test.cpp)
 target_link_libraries(expected_test PRIVATE FileCrypt::Format)
 
 # 单元测试可单独构建，测试程序统一放在 build/tests/unit。
-set(unit_test_targets header_test metadata_test aad_test detect_test crypto_test compression_test directory_test expected_test)
+set(unit_test_targets header_test v2_header_test metadata_test aad_test detect_test crypto_test compression_test directory_test expected_test)
 foreach(test_target IN LISTS unit_test_targets)
     set_target_properties(${test_target} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit")
 endforeach()
 add_custom_target(unit_tests DEPENDS ${unit_test_targets})
 
-add_executable(file_crypt_test app/file_crypt_test.cpp app/inspect_test.cpp)
+add_executable(file_crypt_test app/file_crypt_test.cpp app/inspect_test.cpp app/sample_test.cpp app/v2_inspect_test.cpp)
 target_sources(file_crypt_test PRIVATE app/verify_test.cpp app/rekey_test.cpp platform/output_replace_test.cpp)
 if(WIN32)
     target_sources(file_crypt_test PRIVATE platform/win32_resource_test.cpp)
@@ -61,6 +64,7 @@ endif()
 
 # Shared CTest registration for build and runtime verification.
 set(header_test_command "$<TARGET_FILE:header_test>")
+set(v2_header_test_command "$<TARGET_FILE:v2_header_test>")
 set(metadata_test_command "$<TARGET_FILE:metadata_test>")
 set(aad_test_command "$<TARGET_FILE:aad_test>")
 set(detect_test_command "$<TARGET_FILE:detect_test>")
