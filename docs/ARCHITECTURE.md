@@ -1,21 +1,23 @@
 # FileCrypt Architecture
 
 **架构：版本隔离与共享基础能力**
-**状态：当前实现与架构约束；v2 格式及 KDF/Footer 补充已有设计基线，完整读写接口与实现尚未完成**
+**开发版已接入 v2 文件和目录读写，跨平台发布验收仍待完成。**
 
 错误类型、模块间传递边界与 CLI `info` 的 expected 实现见 [错误语义与试点评估](ERROR_HANDLING.md)。首批已接入格式校验和信息读取，保留原异常接口与本架构的版本分发、认证及事务规则。
 
 本文定义 FileCrypt 程序内部架构。
 
-现有版本规范与实现说明位于 [v1 文档](v1/README.md)，后续设计位于 [v2 文档](v2/README.md)。下文涉及具体加解密流程的实现状态仍指 v1；v2 已实现 `sample` 布局示例和无密码 `info` 公共头读取，其分块认证、密钥包装及真实加密容器读写仍未实现。
+[v1 文档](v1/README.md)记录旧版格式和兼容流程。[v2 文档](v2/README.md)说明开发版的分块认证、清单查询、换密和事务提交。
 
-`verify_file` 通过版本分发复用解密的前缀读取及完整认证，不提供最终输出路径。普通未压缩文件直接丢弃明文；压缩或目录载荷使用 IO 层不可提交的受限临时文件，认证成功后才解压、校验目录索引。目录协议校验由 `validate_directory_payload` 与恢复流程共用，目标文件系统的名称限制仅在实际恢复时应用。
+`verify_file` 按版本复用解密校验流程，不提供最终输出路径。v2 先认证并校验清单，随后逐条认证 Data，按需解压并核对逻辑长度，丢弃已验证的明文，最后核对可选 Footer 和精确 EOF。v1 普通未压缩文件直接丢弃明文，压缩或目录载荷使用不可提交的受限临时文件，认证成功后才解压、校验索引。目标平台名称限制只在实际恢复时应用。
 
 临时模式沿用输出事务的排他创建与权限规则，在系统临时目录暂存数据。Windows 使用关闭即删除，POSIX 创建后立即移除名称并保留句柄；临时模式禁止 `commit()`。既有解密仍通过最终输出事务提交结果。
 
 `rekey_file` 接收旧密码、新密码及 `RekeyOptions`，通过版本分发执行流式换密。v1 保留算法、压缩状态、文件类型、目录索引和 KDF 参数，重新生成 Salt 与 Nonce；旧密文解密后直接通过安全内存块送入新加密器，不暂存解密载荷。旧文件完整认证通过后才能完成新标签；随后从同一受控临时文件句柄回读新密文，检查新认证、完整解压及目录结构，全部通过后才提交。
 
-换密回读的载荷检查只用于本流程生成、对应旧内容已经完成认证的受控密文，不能用于放宽普通外部文件的认证顺序。压缩输出直接丢弃；目录仅缓存受限索引并累计归档长度，再检查索引、树及数据范围。另存沿用无覆盖事务；显式替换由平台层单独处理文件身份、临时输出与替换提交，不采用先删除原文件再移动的退路。
+v2 快速换密复制原始记录，回读验证新头、参数及解包所得的 DEK。完整换密重新加密记录并完整验证源和输出。
+
+v1 换密回读的载荷检查只用于本流程生成、对应旧内容已经完成认证的受控密文，不能用于放宽普通外部文件的认证顺序。压缩输出直接丢弃；目录仅缓存受限索引并累计归档长度，再检查索引、树及数据范围。另存沿用无覆盖事务；显式替换由平台层单独处理文件身份、临时输出与替换提交，不采用先删除原文件再移动的退路。
 
 替换使用新文件的受限权限，不继承旧文件的 ACL 或其他元数据；其他硬链接仍引用旧对象。源路径及祖先链接被拒绝，提交前复核源快照；复核和替换不构成跨平台比较交换，不承诺排除全部并发修改。POSIX 替换完成后若目录 `fsync` 失败，应保留已发布状态并明确报告持久化未确认，不能伪称原文件仍未变化。
 
@@ -85,7 +87,10 @@ src/
     app/v1/operations.cpp       v1 信息读取
     app/v1/sample.cpp           v1 格式示例生成
     app/v2/sample.cpp           v2 格式示例生成
-    app/v2/operations.cpp       v2 未认证公共信息读取
+    app/v2/operations.cpp       文件与目录操作、信息查询、验证和换密回读编排
+    app/v2/container.cpp        密钥包装、记录加解密、容器编解码和认证
+    app/v2/manifest.cpp         单文件和目录共用的条目、映射与校验
+    app/v2/directory.cpp        目录扫描、源快照复核和恢复事务
     app/v1/crypt.cpp            v1 加解密、验证与换密
     app/v1/directory.cpp        v1 目录扫描与恢复
     format/detect.cpp
@@ -106,13 +111,13 @@ Application 读取 `FCRY + uint16 Version` 后分发，不能先把未知版本�
 它不维护程序支持的版本列表，不检查六字节以后的布局，也不执行认证。
 
 `src/app/operations.cpp` 内部的 `operations_for_version` 集中维护版本与 `VersionOperations`
-操作集合的映射，v1 提供全部操作，v2 当前提供 `sample` 和 `info`。`info`、`verify`、`decrypt`、`rekey` 根据识别值选择实现；
+操作集合的映射，v1 与 v2 共用文件操作，认证清单查询目前只支持 v2。`info`、`verify`、`decrypt`、`rekey` 根据识别值选择实现；
 `encrypt`、`sample` 根据选项中的目标版本调用同一选择函数。不支持的版本统一抛出
 `FormatError(unsupported_format)`；已注册版本尚未实现的操作返回同类错误，不降级，也不创建输出。
 选择函数同时接收所需操作的成员指针，检查对应函数是否存在后返回可调用实现；创建操作在检查输入路径前就完成选择。
 
 前缀读取与流交接仍由各公共操作完成：信息读取、验证和解密在同一 `ifstream` 上恢复到起点，
-换密通过 `SourceFile` 读取并由 `ReaderStreamBuffer` 重放前缀，保留源句柄保护。
+换密通过 `SourceFile` 读取并由可定位的 `ReaderStreamBuffer` 访问源文件和输出，读取自定义 KDF Footer，保留源句柄保护。
 v1 操作接收从文件起点读取的流；v1 的 `validate_context` 继续独立检查版本必须为 1。
 该检查属于 v1 格式契约，不是全程序的版本支持列表。
 
@@ -127,6 +132,8 @@ v1 的字段布局、Registry 和 AAD 实现属于 `filecrypt::format::v1`；未
 不调用 v1 Registry、Metadata 或目录编码器；它不是生产容器写入器。
 `format/v2/kdf.cpp` 独立编码和解码 12 字节 KDF 参数三元组，默认值由 v2 [格式补充规范](v2/FORMAT_ADDITION.md)规定为 65536 KiB、3 次、5 lanes；不执行 KDF、认证或资源策略检查。
 
+`app/v2/container.hpp` 是加密核心与外围操作之间的内部接口。核心通过流和读写回调处理容器，解密、验证和完整换密共用记录认证与完整性检查。外围操作负责源文件复核、输出事务和换密回读流。换密的预期密钥保存在不可复制的 `RekeyResult` 中，外围只核对长度并调用回读验证。
+
 `app/v2/operations.cpp::inspect` 接收从起点读取的可定位输入，先读取 9 字节确定套件布局，再读满 128 或 144 字节公共头。
 使用同一流查询文件长度，根据 Flags Bit 1 决定是否读取 EOF 的 12 字节 Footer，并检查 Metadata Length 不超过扣除 Footer 后的记录区域；不扫描或解析 Manifest，不按未认证长度分配内存。
 公开显示 KDF 参数及来源：规范默认值或未经认证的 Footer。此读取不代表参数通过了 KDF 合法性或本地资源策略检查，也不会执行 KDF；目录及文件类型未知，不从示例的明文载荷推断。
@@ -138,21 +145,23 @@ v1 的字段布局、Registry 和 AAD 实现属于 `filecrypt::format::v1`；未
 读取时校验原始 Header 与完整 Metadata 后直接拼接原始字节。
 结果固定为 Header + Metadata[0 : TagOffset]，Padding 只包含一次，Tag 不参与。
 对象入口允许 Tag 占位，真实 Tag 写回后 AAD 不变；原始 Header 输入必须恰好 32 bytes。
-`SampleOptions` 和 `EncryptOptions` 显式携带创建版本，示例默认 v2，真实加密默认 v1；
+`SampleOptions` 和 `EncryptOptions` 显式携带创建版本，示例和真实加密都默认 v2，`encrypt --v1` 显式创建旧版格式。
 CLI `sample --legacy` 选择 v1。v2 示例表示空文件或空目录，无 Data；默认参数模式的 Metadata Length 等于文件长度，自定义参数模式等于文件长度减 12。
-`SampleOptions::kdf` 保存显式参数，版本应用层补齐未指定项；v2 sample 设置 Bit 1 并追加 Footer，v1 sample 拒绝该选项。CLI 的示例参数沿用 `memory-kib`、`iterations`、`parallelism` 拼写，不确定未来 v2 encrypt 接口。
+`SampleOptions::kdf` 保存显式参数，版本应用层补齐未指定项。v2 sample 设置 Bit 1 并追加 Footer，v1 sample 拒绝该选项。CLI 示例和加密命令共用 `memory-kib`、`iterations`、`parallelism` 拼写。真实加密使用 `EncryptOptions::v2_kdf` 表达 v2 自定义参数。
 Manifest 载荷为明文布局示意，Salt、Wrap Nonce、Wrapped DEK、Header HMAC 及 Manifest Tag 均为零占位，不可验证或解密。
 `rekey` 保持源文件版本，不会随默认创建版本变化而升级格式。
+
+`progress::Scope` 在当前线程注册阶段观察器与取消查询，离开作用域时恢复前一个观察器。库默认静默。CLI 的 `CommandProgress` 负责终端检测、刷新限频与中断处理。信号处理程序只设置原子标志，常规执行流在检查点抛出 `progress::Cancelled`。文件和目录事务在最终发布前检查取消，提交成功后不再因取消回滚。
 CLI 的文件操作通过 Application；密码输入等终端能力由 CLI 调用对应模块。
 Application 调用 Format、Crypto、Compression 和 IO；这些基础模块不依赖 v1 应用实现，Format、IO 彼此独立。
 
 Crypto 与 Compression 提供不依赖文件协议编号的基础能力，版本流程负责转换与编排。
-临时输出和清理由 IO 提供，允许提交的时机由版本流程决定；当前已实现 v1 可选压缩的文件及目录加解密。
+IO 提供临时输出与清理，版本流程决定提交时机。v1 和 v2 都支持单文件与目录的可选压缩。
 
 当前 Crypto 内存能力已位于 `include/filecrypt/crypto/crypto.hpp` 与 `src/crypto/botan/`，
 由独立 `FileCrypt::Crypto` 库提供，依赖 Botan 而不依赖 Format、IO 或 Application。
 算法枚举表达密码操作，不等于文件协议 ID。密钥派生显式接收参数和调用者资源策略，
-当前提供 Argon2id 1.3 的 32 字节输出；安全容器基于 Botan 的安全分配器。
+当前提供 Argon2id 1.3 的 32 字节输出，以及 v2 所需的 HKDF-SHA256、HMAC-SHA256、随机密钥生成和等长字节串的常量时间比较。安全容器基于 Botan 的安全分配器。
 
 `CipherContext` 的实现通过私有对象隔离 Botan AEAD 模式，消息大小计数在处理输入前检查，
 内部只缓存不足一个更新粒度的尾部。增量明文未经最终认证；高层内存 `decrypt`
@@ -170,7 +179,7 @@ AEAD 计数压缩后的消息长度。压缩解密先认证临时载荷，再通
 
 输出事务在目标同目录排他创建临时文件，POSIX 权限为 0600，Windows 使用只允许
 所有者和 SYSTEM 的受保护 DACL。写入、定位、刷新与不覆盖目标的提交由平台层完成，
-所有失败路径自动清理临时输出；默认提交竞态不允许替换已有路径。换密的显式替换是独立流程，仅在完整认证与载荷检查通过后提交。
+提交前失败时清理临时输出，默认提交拒绝替换已有路径。显式换密替换须通过对应模式的回读检查。v2 快速换密只验证密钥包装，v2 完整换密与 v1 换密还需验证全部载荷。
 CLI 终端密码输入关闭回显，Windows 终端输入转换为 UTF-8，密码缓冲区使用安全容器。
 加密确认密码，解密单次输入，换密依次读取旧密码、新密码及新密码确认，管道输入按行读取；最终目标参数策略仍属于运行配置。
 
@@ -180,14 +189,12 @@ CLI 终端密码输入关闭回显，Windows 终端输入转换为 UTF-8，密�
 
 CLI 是最外层入口。
 
-CLI 完整命令和选项不带横线，简写带单横线；`encrypt/-e`、`decrypt/-d`、`info/-i`、
-`help/-h`、`rekey/-r` 等价，算法通过 `algorithm/-a` 选择。加解密的输入、输出路径固定为命令后的
-前两个参数，其余参数才按选项解析，避免路径与选项同名时产生歧义。
+`encrypt/-e`、`decrypt/-d`、`info/-i`、`list/-l`、`verify/-v` 和 `rekey/-r` 分别等价。`-h` 只显示总览。`help <完整命令名>` 查看详细帮助。加解密先指定输入和输出路径，再解析 `algorithm/-a`、`compress/-z`、`--no-progress` 等适用选项。
 CLI 将 `aes`、`xchacha` 等名称转换为应用层选项，重复或冲突选项在读取密码前拒绝。
-换密另存同样使用两个固定路径；出现 `--replace` 时只接受输入路径及资源选项。CLI 在读取密码前检查输入文件及另存目标，应用与平台层仍必须执行正式检查，不能依赖 CLI 预检查消除路径竞争。
+换密另存使用两个固定路径。使用 `--replace` 时仅指定输入路径，可搭配 `--full`、`--no-progress` 及资源上限。CLI 在读取密码前检查路径，应用和平台层在提交前再次检查。
 加密输出路径和解密输入路径没有扩展名时，CLI 补上 `.fcry`，已有扩展名保留。
 v1 应用层的 `file_type.cpp` 根据文件名选择登记扩展名，无后缀才使用 512-byte 有界 magic 检测，检测后恢复同一输入流位置；Format Registry 只提供编号映射。
-CLI 解密请求恢复扩展名，v1 流程从同一次读取的 Header 计算实际目标，认证及解压成功后才提交。公共 `decrypt_file` 返回实际输出路径，默认保持调用者提供的路径；`restore_extension` 参数为 true 时启用无后缀路径补全，CLI 据返回值显示结果。
+`decrypt_file` 返回实际输出路径。CLI 在 v1 恢复时启用已登记扩展名补全。v2 始终使用调用方指定的输出路径。
 Windows CLI 使用 `wmain` 接收原生 UTF-16 参数，严格转换为 UTF-8 后统一解析，路径由 UTF-8 显式构造；
 参数转换通过 `string::resize_and_overwrite` 填充普通字符串，回调不抛异常，转换失败在回调结束后报告；密码仍使用安全容器。
 MinGW 链接时启用 `-municode`。真实控制台输出临时切换为 UTF-8 代码页，刷新后恢复原值；重定向输出保持 UTF-8 字节。
@@ -270,6 +277,8 @@ Format 层不调用密码学 Backend。
 ---
 
 # 6. Header
+
+第 6 至 15 节的 Header、Metadata 和 Registry 布局适用于 v1。v2 使用独立的[公共头、加密清单和记录格式](v2/FILE_FORMAT.md)。
 
 Header 表示 FileCrypt v1 的固定 32-byte Header：
 
@@ -710,7 +719,7 @@ Directory Index
 
 ---
 
-# 19. Encrypt 流程
+# 19. v1 Encrypt 流程
 
 加密开始前，可以确定除 Authentication Tag 值之外的全部文件结构信息。
 
@@ -774,7 +783,7 @@ Commit
 
 ---
 
-# 20. Decrypt 流程
+# 20. v1 Decrypt 流程
 
 ```text
 读取六字节识别前缀
@@ -820,9 +829,9 @@ Single File / Directory Archive
 
 # 21. Inspect
 
-`info` 命令无需执行解密。
+公开 `info` 不读取密码。v1 依据公开字段报告类型，v2 只报告公开头与参数信息，文件类型和目录状态保持未知。`info --unlock` 和 `list` 调用 `inspect_manifest`，要求 v2 公共头和完整清单通过认证及结构检查。它们不验证 Data。
 
-流程：
+下图为 v1 公开查询流程。
 
 ```text
 .fcry
@@ -858,7 +867,7 @@ Metadata
 .filecrypt-随机后缀.tmp
 ```
 
-成功完成加密并写回 Header / Metadata 后，才提交为：
+v1 写回认证字段，v2 写完全部记录及可选 Footer，完成相应的源复核后才提交目标文件。例如
 
 ```text
 output.fcry

@@ -12,7 +12,7 @@ EOL 系统不承诺兼容，也不纳入正式测试矩阵。这是支持政策�
 - 使用仍在维护的 AlmaLinux 8 系 `quay.io/pypa/manylinux_2_28_x86_64` 构建，发布产物所需 glibc 符号不得高于 2.34。
 - 构建环境镜像预装 GCC Toolset 15，通过 `/opt/rh/gcc-toolset-15/root/usr` 显式选择编译器及归档工具；gcc/g++ 主版本必须为 15，静态运行库必须来自该 Toolset，实际 RPM 版本记录在日志。2026-10-12 用户确认提交 7f96ba4 的 Actions 全部通过，完成 GCC 15.2.1 工具链、C++23 预检、全量构建、ELF 审计及发行版/CPU 矩阵验证。
 - 程序和 Botan 均显式使用 `-march=x86-64 -mtune=generic`，不使用 `-march=native`。
-- Botan 3.13.0 从官方源码构建静态库，校验固定 SHA-256；不使用发行版预编译的 Botan。
+- Botan 3.13.0 从官方源码构建静态库，校验固定 SHA-256；不使用发行版预编译的 Botan。裁剪构建包含 v2 需要的 `hkdf`、`hmac` 和 `sha2_32` 模块。
 - Zstandard 1.5.7 同样从官方源码构建静态库并校验固定 SHA-256，使用通用 x86-64 编译选项。
 - 使用 `-static-libstdc++ -static-libgcc` 优先静态链接 C++ 运行库，产物审计要求不再依赖它们的共享库。
 - glibc 继续动态链接，不使用 `-static`，不尝试完全静态链接 glibc。
@@ -55,10 +55,10 @@ Botan 的可选指令集优化保留运行时 CPU 探测，不能全局强制启
 
 Linux 构建与发行版/CPU 复验脚本先选择已安装的 UTF-8 locale，并验证字符集，统一设置 `LANG` 和 `LC_ALL`；没有可用 UTF-8 locale 时明确失败。目录素材使用 Info-ZIP `unzip` 解包，避免 CMake/libarchive 将 NFD 文件名归一化为 NFC。
 
-Linux 构建后执行 8 项单元测试、3 项正式程序冒烟测试和 3 项非冒烟集成测试，共 14 项。单元测试包含 Format 层 expected 接口。非冒烟集成测试包括文件/目录 API 流程及 `cli_directory_corpus` 素材往返，后者校验 93 文件、23 子目录的完整树、文件大小和 SHA-256。
+当前 Linux 构建注册 28 项测试，包括 20 项单元测试、3 项正式程序冒烟测试和 5 项非冒烟集成测试。集成测试覆盖文件与目录 API、v2 命令及目录流程。`cli_directory_corpus` 对显式 v1 和默认 v2、两种算法和压缩开关执行八组往返，逐项校验 93 个文件和 23 个子目录。
 冒烟测试直接调用正式可执行文件，验证格式生成与读取、两种算法的压缩及无压缩加解密、密码错误和已有输出保护；
 CLI 测试同时覆盖中文、空格及 emoji 路径和重定向 UTF-8 输出。
-CTest 单元测试使用 `unit` 标签，所有集成测试使用 `integration` 标签，冒烟测试额外使用 `smoke` 标签，素材测试额外使用 `corpus` 标签。构建流程通过 `-L integration -LE smoke` 选择 3 项非冒烟集成测试。
+CTest 单元测试使用 `unit` 标签，所有集成测试使用 `integration` 标签，冒烟测试额外使用 `smoke` 标签，素材测试额外使用 `corpus` 标签。构建流程通过 `-L integration -LE smoke` 选择 5 项非冒烟集成测试。
 
 测试命令、标签和超时统一在 [tests/register_tests.cmake](../tests/register_tests.cmake) 注册，常规构建与发行版复验共用。复验脚本配置 [tests/runtime](../tests/runtime/CMakeLists.txt) 的无编译器 CMake 项目，引用同一批已编译程序，再通过 CTest 执行全部测试；不重新编译、不维护第二份测试名称清单。每个发行版使用独立的测试配置和夹具目录。CPU 基线复验通过 QEMU 前缀运行单元/API 测试，并用 CLI 包装脚本确保子进程也使用 `qemu64`。
 Linux 随后审计正式程序和测试程序的 ELF：
@@ -68,7 +68,7 @@ Linux 随后审计正式程序和测试程序的 ELF：
 - 动态依赖仅允许 glibc 系统库，不允许 Botan、Zstandard、libstdc++、libgcc 或其他第三方共享库。
 - ELF ISA 必需属性不能声明 x86-64-v2/v3/v4；属性检查不能替代实际运行验证。
 
-同一批已编译程序会在以下正式矩阵中执行全部 14 项对应测试，包含目录素材往返，不重新编译：
+同一批已编译程序会在以下正式矩阵中执行全部 28 项对应测试，包含目录素材往返，不重新编译：
 
 | 发行版 | 测试版本 |
 | --- | --- |
@@ -92,7 +92,7 @@ Artifact 下载不保留执行权限，解压后运行 `chmod +x filecrypt` 即�
 
 工作流使用 checkout v7.0.1、upload-artifact v7.0.2、download-artifact v8.0.1，均使用 Node 24。上传显式设置 `archive: true` 保留命名 ZIP Artifact，下载使用默认解压和摘要校验，只从同次运行获取产物。
 
-已核对 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)，提交 `f073b29` 的 Windows/Linux 构建验证和发布任务均通过，包含 verify、rekey 及 QEMU 素材测试 360 秒配置。后续默认分支缓存预热与跨标签复用尚待远端验证，见 [TODO](TODO.md)；该结果不覆盖尚未实现的 v2。
+已核对 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)，提交 `f073b29` 的 Windows/Linux 构建验证和发布任务均通过，包含 verify、rekey 及 QEMU 素材测试 360 秒配置。后续默认分支缓存预热与跨标签复用尚待远端验证，见 [TODO](TODO.md)；当前开发版仍需执行 Linux 发布环境与 QEMU 回归。
 
 ## 参考资料
 

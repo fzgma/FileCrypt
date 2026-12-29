@@ -6,6 +6,8 @@ FileCrypt 支持**文件与目录加解密、可选 Zstandard 压缩、完整性
 
 面向 Windows 和 Linux，目前提供 CLI。下载：[GitHub Releases](https://github.com/fzgma/FileCrypt/releases)。构建与发布验证进度见 [TODO](docs/TODO.md)。
 
+本文介绍当前开发分支。已发布的 `v1.1.1` 使用 v1 格式。要使用下文的 v2 功能，请从当前源码构建。旧版程序无法读取 v2 容器。
+
 ## 1. 功能
 
 - **文件与目录加解密**：保存文件内容；目录模式还保存目录树与空目录。
@@ -13,7 +15,7 @@ FileCrypt 支持**文件与目录加解密、可选 Zstandard 压缩、完整性
 - **可选压缩**：使用 Zstandard 压缩，解密时自动识别。
 - **文件验证与密码修改**：验证加密内容，或在认证通过后更换密码。
 - **随机密码生成**：使用系统安全随机源生成密码。
-- **扩展名恢复与信息查看**：支持登记的扩展名（包括部分复合后缀），无需密码查看公开文件信息。
+- **信息查看与目录清单**支持无密码查看公开信息。解锁后可查看 v2 的文件名和目录树，v1 可在恢复时补全已登记的扩展名。
 - **输出保护与 Unicode 路径**：默认拒绝覆盖已有目标，支持中文、空格和 emoji 文件名。
 
 ## 2. 快速开始
@@ -27,7 +29,7 @@ FileCrypt 支持**文件与目录加解密、可选 Zstandard 压缩、完整性
 .\filecrypt -e photo.png backup
 
 # 解密 backup.fcry，恢复为 restored.png
-.\filecrypt -d backup restored
+.\filecrypt -d backup restored.png
 
 # 查看公开信息与帮助
 .\filecrypt -i backup.fcry
@@ -43,7 +45,7 @@ mv filecrypt-linux-x86_64 filecrypt
 chmod +x filecrypt
 
 ./filecrypt -e photo.png backup
-./filecrypt -d backup restored
+./filecrypt -d backup restored.png
 ./filecrypt -h
 ```
 
@@ -57,7 +59,8 @@ Linux 发布目标为 x86-64、glibc 2.34+，暂不支持 Alpine/musl。
 | --- | --- | --- |
 | `encrypt` | `-e` | 加密文件或目录 |
 | `decrypt` | `-d` | 解密文件或恢复目录 |
-| `info` | `-i` | 查看公开信息，不验证文件真实性 |
+| `info` | `-i` | 查看公开信息，加 `--unlock` 认证并查看 v2 清单信息 |
+| `list` | `-l` | 解锁并列出 v2 目录树 |
 | `verify` | `-v` | 完整验证加密内容，不发布恢复文件 |
 | `rekey` | `-r` | 修改密码，另存或显式替换原文件 |
 | `password` | `-g` | 生成随机密码 |
@@ -76,15 +79,18 @@ filecrypt sample custom.fcry memory-kib 8192 iterations 1 parallelism 1
 filecrypt sample directory.fcry directory -a xchacha -z iterations 4
 ```
 
-这些参数仅用于 `sample` 字节布局展示，不运行 KDF，也不决定未来 v2 `encrypt` 的参数接口。`--legacy` 拒绝自定义 KDF 参数，保留原 v1 示例布局。
+在 `sample` 中这些参数仅用于字节布局展示，不运行 KDF。`--legacy` 拒绝自定义 KDF 参数，保留原 v1 示例布局。
 
 `filecrypt info example.fcry` 可查看 v2 公共头信息、KDF 参数及来源，并核对扣除 Footer 后的公开长度边界；目录与文件类型显示为“未知（需解锁）”。Footer 不计为 Data 载荷。公开字段未经认证，成功不表示 Manifest、Data 或整份容器有效，也不会把示例中的明文布局当作已解锁信息。
 
 ### 算法与压缩
 
-默认使用 AES-256-GCM，不压缩。
+默认创建 v2，使用 AES-256-GCM，不压缩。需要兼容仅能读取 v1 的程序时，使用 `--v1`。解密、验证和换密自动识别文件版本，无需再指定。
 
 ```powershell
+# 兼容旧版读取器
+.\filecrypt encrypt input.txt legacy.fcry --v1
+
 # 使用 XChaCha20-Poly1305
 .\filecrypt -e input.txt backup -a xchacha
 
@@ -92,7 +98,7 @@ filecrypt sample directory.fcry directory -a xchacha -z iterations 4
 .\filecrypt -e input.txt backup -z
 ```
 
-解密时会自动读取算法和压缩状态。
+解密时会自动读取算法和压缩状态。终端进度写入 stderr，重定向后自动关闭。添加 `--no-progress` 可关闭进度。按 Ctrl+C 请求取消，密钥派生期间会等当前派生结束再响应。取消返回 130，已提交的结果保留。
 
 ### 目录加解密
 
@@ -105,20 +111,30 @@ filecrypt sample directory.fcry directory -a xchacha -z iterations 4
 
 `restored` 就是恢复后的根目录，不会额外套一层 `documents`。加密输出必须放在源目录之外。
 
-### 验证与修改密码
+### 查看目录与验证
 
 ```powershell
-# 完整验证
+.\filecrypt info backup.fcry --unlock
+.\filecrypt list backup.fcry --json
 .\filecrypt verify backup.fcry
+```
 
+`info --unlock` 和 `list` 认证 v2 公共头和清单。`list` 仅用于目录。两者均支持 `--json`，脚本应先确认退出码为 0 再读取结果。要检查所有数据记录，请执行 `verify`。
+
+### 修改密码
+
+```powershell
 # 另存为新文件，保留原文件
 .\filecrypt rekey backup.fcry backup-new.fcry
+
+# 轮换 v2 数据密钥，完整验证源文件与新文件
+.\filecrypt rekey backup.fcry rotated.fcry --full
 
 # 显式替换原文件
 .\filecrypt rekey backup.fcry --replace
 ```
 
-`verify` 会检查认证，并按文件类型检查压缩数据或目录结构；验证过程不生成最终恢复文件。`rekey` 需要依次输入旧密码、新密码并确认新密码。替换原文件不保证磁盘旧数据被安全擦除。
+`rekey` 依次读取旧密码、新密码和确认密码。v2 默认快速换密，重新包装同一把数据密钥并复制原始记录，损坏的记录也可能原样保留。**持有旧头和旧密码的人仍可解锁当前数据。** 需要轮换数据密钥时使用 `--full`。v1 始终完整换密。两种版本都保留源文件格式，`--replace` 不保证安全擦除旧数据。
 
 ### 生成随机密码
 
@@ -129,7 +145,7 @@ filecrypt sample directory.fcry directory -a xchacha -z iterations 4
 
 `length` 默认为 `12`，可设为 `8–64`；`charset` 可选 `alnum`、`readable` 或 `symbols`。密码只显示一次，请自行安全保存。
 
-加解密命令的前两个参数固定为输入、输出路径，其后才解析选项。没有后缀的加密输出会自动补 `.fcry`；解密输出默认恢复文件中记录的扩展名，显式指定的后缀则原样保留。
+加解密命令的前两个参数固定为输入、输出路径，其后才解析选项。没有后缀的加密输出会自动补 `.fcry`；v2 解密使用指定的输出路径，v1 在未指定后缀时恢复已登记的扩展名。
 
 ## 4. 从源码构建
 
@@ -148,33 +164,37 @@ Visual Studio 等多配置生成器构建时增加 `--config Release`，测试�
 ## 5. 限制与安全说明
 
 - **密码无法重置或绕过。** 请安全保存密码。
-- 单文件不保存完整原始文件名，只记录已登记的扩展名；未登记类型记为 `Unknown`。目录名称与树结构保存在加密 Index 中。
-- File Type 位于公开 Header；`info` 无需密码，但不验证文件真实性。
+- v2 在加密清单中保存原始文件名与目录树。v1 单文件仅记录已登记的扩展名，未登记类型记为 `Unknown`。
+- v1 的 File Type 位于公开 Header。v2 的文件类型需解锁后才能获知。公开 `info` 不验证文件真实性。
 - v1 使用单条 AEAD 消息，载荷受所选算法的消息长度上限约束；超出限制时拒绝处理。
 - 目录仅支持普通文件和目录；不保存链接关系、时间戳或原始权限，也不支持恢复到已有目录并合并。
 - 首版拒绝符号链接、Windows junction/reparse point 和其他特殊对象。源目录在加密期间应保持不变。
 - 压缩解密和目录恢复可能需要额外临时磁盘空间，并受资源上限约束。
 - Windows 名称限制、文件系统大小写规则和路径长度限制可能导致跨平台恢复失败；不会自动改名。
-- magic 检测只提供文件类型提示，不校验完整内容；未识别的无后缀文件记为 `Unknown`。
+- v1 的 magic 检测只提供文件类型提示，不校验完整内容。未识别的无后缀文件记为 `Unknown`。
 - 不接受命令行明文密码；管道密码输入需使用 UTF-8。
 
-资源限制参数及默认值见 [压缩实现](docs/v1/COMPRESSION.md) 和 [目录实现与运行策略](docs/v1/DIRECTORY_IMPLEMENTATION.md)。
+运行 `filecrypt help limits` 查看资源限制及默认值。v2 清单和目录限制见 [v2 实现说明](docs/v2/README.md)。
 
 ## 6. 文档
 
-真实文件加解密、验证和换密仍只支持 v1；v2 已实现 `sample` 布局示例及无密码 `info` 公共头读取，尚无认证解锁或真实加密容器读写流程。
-
 - [文档导航](docs/README.md)
 - [v1 文档目录](docs/v1/README.md)
-- [v2 设计与实施计划](docs/v2/README.md)
+- [v2 实现与验收](docs/v2/README.md)
+- [文件与目录测试记录](docs/v2/SINGLE_FILE_TESTS.md)
 
-**格式与安全**
+**v2 格式与安全**
+- [容器格式](docs/v2/FILE_FORMAT.md)
+- [KDF 参数与 Footer](docs/v2/FORMAT_ADDITION.md)
+- [密码学设计](docs/v2/CRYPTOGRAPHY.md)
+
+**v1 格式与安全**
 - [文件格式](docs/v1/FILE_FORMAT.md)
 - [扩展名及算法编号](docs/v1/REGISTRY_V1.md)
 - [协议边界](docs/v1/PROTOCOL_BOUNDARIES_V1.md)
 - [密码学设计](docs/v1/CRYPTOGRAPHY.md)
 
-**压缩与目录**
+**v1 压缩与目录**
 - [压缩实现](docs/v1/COMPRESSION.md)
 - [目录格式](docs/v1/DIRECTORY_FORMAT.md)
 - [目录实现与运行策略](docs/v1/DIRECTORY_IMPLEMENTATION.md)

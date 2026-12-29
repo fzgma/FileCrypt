@@ -18,13 +18,13 @@ MSVC 使用 GitHub Actions Cache 保存独立目录中的 vcpkg 二进制包，�
 
 ## 验证与分发
 
-MSVC 构建后执行 8 项单元测试、4 项正式程序冒烟测试和 3 项非冒烟集成测试，共 15 项：
+当前 Windows 构建注册 29 项测试，包括 20 项单元测试、4 项正式程序冒烟测试和 5 项非冒烟集成测试。
 
-- 单元测试覆盖 Header、Metadata、AAD、版本识别、密码学、压缩、目录格式及 Format 层 expected 接口。
-- 冒烟测试覆盖信息读取、文件及目录 CLI 加解密，以及隐藏控制台测试。控制台测试验证非 UTF-8 代码页下的中文标准输出、错误输出及退出后的代码页恢复。
-- 非冒烟集成测试覆盖文件/目录 API 流程和 `cli_directory_corpus`，素材测试执行两种算法与压缩开关四组往返，校验 93 文件、23 子目录的完整树、大小与 SHA-256，并拒绝错误密码。
+- 单元测试覆盖格式、版本分派、密码学、压缩、v2 流式读写、目录清单、换密和取消。
+- 冒烟测试覆盖信息读取、文件及目录 CLI 加解密，以及隐藏控制台测试。控制台测试验证非 UTF-8 代码页下的中文标准输出、错误输出及退出后的代码页恢复。另在密码输入和密钥派生时发送 Ctrl+C，核对退出码 130 和回显恢复。
+- 非冒烟集成测试覆盖文件与目录 API、v2 命令、v2 目录及 `cli_directory_corpus`。ZIP 素材执行两个版本、两种算法与压缩开关共八组往返，校验 93 个文件、23 个子目录的完整树、大小与 SHA-256，并拒绝错误密码。
 
-CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称限制、junction 拒绝和已有输出保护。CTest 使用 `unit`、`integration`、`smoke`、`corpus` 标签；非冒烟集成测试通过 `-L integration -LE smoke` 选择。
+CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称限制、junction 拒绝和已有输出保护。CTest 使用 `unit`、`integration`、`smoke`、`corpus`、`v2` 标签；非冒烟集成测试通过 `-L integration -LE smoke` 选择。
 
 全部测试通过后，将正式程序复制到独立目录，把 `PATH` 缩减为 Windows 系统目录，并执行帮助命令，验证程序无需随附第三方 DLL 或 MSVC 运行库。
 
@@ -32,4 +32,4 @@ CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称�
 
 推送 `v*` 标签触发[发布工作流](../.github/workflows/release.yml)。发布阶段从同次运行下载 Windows Artifact，将正式程序命名为 `filecrypt-windows-x86_64.exe`，纳入 `SHA256SUMS` 并上传 GitHub Release。发布工作流要求全部构建验证任务成功，任一失败均不发布。
 
-已核对 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)，提交 `f073b29` 的 MSVC 构建、全部测试与单文件分发检查通过，包含 verify 和 rekey。后续改动的验证待办见 [TODO](TODO.md)；本地 MinGW 测试结果不替代 MSVC 验证，已有结果也不覆盖尚未实现的 v2。
+已核对 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)，提交 `f073b29` 的 MSVC 构建、全部测试与单文件分发检查通过，包含 verify 和 rekey。后续改动的验证待办见 [TODO](TODO.md)；本地 MinGW 测试结果不替代 MSVC 验证，当前开发版仍需执行 MSVC 回归。
