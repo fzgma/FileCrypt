@@ -14,11 +14,11 @@
 
 Windows 使用系统 PowerShell 调用 .NET ZIP 解包，Linux 使用 Info-ZIP `unzip` 解包，二者都保留原始 NFC/NFD 名称；本地 CMake/libarchive 解包会将 NFD 名称归一化成 NFC。Linux CI 脚本会安装 `unzip` 并设置 UTF-8 locale。
 
-测试 `cli_directory_corpus` 先校验 ZIP 和解包树，再执行 AES-256-GCM / XChaCha20-Poly1305 与压缩 / 不压缩的四组往返，拒绝错误密码，最后确认源目录未改变。每轮夹具独立，成功后清理，失败保留现场。使用测试专用低成本 KDF 参数，不作为生产参数建议。
+测试 `cli_directory_corpus` 先校验 ZIP 和解包树，再分别对显式 v1 与默认 v2 执行 AES-256-GCM / XChaCha20-Poly1305 与压缩 / 不压缩的八组往返，核对格式前缀并执行完整验证，拒绝错误密码，最后确认源目录未改变。每轮夹具独立，成功后清理，失败保留现场。使用测试专用低成本 KDF 参数，不作为生产参数建议。
 
 ```powershell
 ctest --test-dir build -C Release -R "^cli_directory_corpus$" --output-on-failure
 ```
 
 Windows Actions、Linux 构建容器及发行版/CPU 运行矩阵均执行此测试。素材补充正常目录往返覆盖；恶意 Index、链接、事务竞态和资源限制仍由现有测试验证。
-原生环境超时为 180 秒，QEMU CPU 基线环境为 360 秒，两者执行相同素材和四组往返。
+原生环境超时为 180 秒，QEMU CPU 基线环境为 360 秒，两者执行相同素材和八组往返。
