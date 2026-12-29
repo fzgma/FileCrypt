@@ -1,6 +1,7 @@
 #include <filecrypt/format/v1/directory.hpp>
 #include <filecrypt/error.hpp>
 #include "../../utils/little_endian.hpp"
+#include "../../utils/entry_name.hpp"
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -36,28 +37,7 @@ template<utils::LittleEndianInteger T> T get(std::span<const std::byte> bytes, s
 
 /// 校验单组件名称与 UTF-8 编码，拒绝路径穿越、NUL 及非法码点。
 void validate_entry_name(std::string_view name) {
-    require(!name.empty() && name != "." && name != ".." && name.find_first_of("/\\") == name.npos,
-        "Directory Name must be a nonempty single component");
-    for (std::size_t i = 0; i < name.size();) {
-        const auto first = static_cast<unsigned char>(name[i++]);
-        require(first != 0, "Directory Name contains NUL");
-        if (first < 128) continue;
-        unsigned length{};
-        std::uint32_t code{}, minimum{};
-        if (first >= 0xC2 && first <= 0xDF) { length = 1; code = first & 31; minimum = 0x80; }
-        else if (first >= 0xE0 && first <= 0xEF) { length = 2; code = first & 15; minimum = 0x800; }
-        else if (first >= 0xF0 && first <= 0xF4) { length = 3; code = first & 7; minimum = 0x10000; }
-        else throw FormatError("Invalid UTF-8 directory Name");
-        require(length <= name.size() - i, "Truncated UTF-8 directory Name");
-        while (length--) {
-            const auto next = static_cast<unsigned char>(name[i++]);
-            require((next & 0xC0) == 0x80, "Invalid UTF-8 continuation");
-            code = (code << 6) | (next & 63);
-        }
-        // 最小码点排除过长编码；代理码点与 Unicode 范围外的值均不合法。
-        require(code >= minimum && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF),
-            "Invalid UTF-8 code point");
-    }
+    utils::validate_entry_name(name);
 }
 
 namespace {

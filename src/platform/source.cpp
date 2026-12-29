@@ -136,6 +136,18 @@ SourceFile::SourceFile(const std::filesystem::path& path, const SourceSnapshot& 
 /// 释放文件句柄及为源路径持有的祖先目录句柄。
 SourceFile::~SourceFile() = default;
 
+void SourceFile::seek(std::uint64_t offset) {
+    if (offset > impl_->expected.size || offset > INT64_MAX) throw std::out_of_range("Source offset");
+#ifdef _WIN32
+    LARGE_INTEGER target{};
+    target.QuadPart = static_cast<LONGLONG>(offset);
+    if (!SetFilePointerEx(impl_->handle.get(), target, nullptr, FILE_BEGIN))
+#else
+    if (lseek(impl_->descriptor, static_cast<off_t>(offset), SEEK_SET) == -1)
+#endif
+        throw OperationError(ErrorCode::io_error, "无法定位源文件");
+}
+
 /// 从已打开的普通文件读取至多 64 KiB，末尾返回零。
 std::size_t SourceFile::read(std::span<std::byte> bytes) {
     const auto size = std::min(bytes.size(), std::size_t{65536});

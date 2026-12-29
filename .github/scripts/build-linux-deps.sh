@@ -24,7 +24,7 @@ botan_prefix="$deps_prefix/botan-install"
         --cc=gcc --cc-bin="$CXX" --cpu=x86_64 --os=linux --build-targets=static \
         --extra-cxxflags="-march=x86-64 -mtune=generic" \
         --minimized-build \
-        --enable-modules=aes,gcm,chacha20poly1305,argon2,auto_rng,system_rng,entropy,locking_allocator,cpuid,aes_ni,ghash_cpu,chacha_simd32,argon2_avx2
+        --enable-modules=hkdf,hmac,sha2_32,aes,gcm,chacha20poly1305,argon2,auto_rng,system_rng,entropy,locking_allocator,cpuid,aes_ni,ghash_cpu,chacha_simd32,argon2_avx2
     make -j2
     make install
 )

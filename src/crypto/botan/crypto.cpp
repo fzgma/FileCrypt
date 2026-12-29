@@ -5,6 +5,9 @@
 #include <botan/auto_rng.h>
 #include <botan/exceptn.h>
 #include <botan/pwdhash.h>
+#include <botan/kdf.h>
+#include <botan/mac.h>
+#include <botan/mem_ops.h>
 #include <algorithm>
 #include <limits>
 
@@ -75,6 +78,30 @@ Bytes random_bytes(std::size_t size) {
         rng.randomize(bytes.data(), bytes.size());
     }
     return bytes;
+}
+
+SecureBytes random_key() {
+    SecureBytes key(32);
+    Botan::AutoSeeded_RNG rng;
+    rng.randomize(key.data(), key.size());
+    return key;
+}
+
+SecureBytes hkdf_sha256(std::span<const std::uint8_t> secret, std::span<const std::uint8_t> info) {
+    const std::array<std::uint8_t, 32> salt{};
+    auto kdf = Botan::KDF::create_or_throw("HKDF(SHA-256)");
+    return kdf->derive_key(32, secret, salt, info);
+}
+
+SecureBytes hmac_sha256(std::span<const std::uint8_t> key, std::span<const std::uint8_t> input) {
+    auto mac = Botan::MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+    mac->set_key(key.data(), key.size());
+    mac->update(input.data(), input.size());
+    return mac->final();
+}
+
+bool constant_time_equal(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+    return a.size() == b.size() && Botan::constant_time_compare(a.data(), b.data(), a.size());
 }
 
 /// 建立算法上限计数器，未知算法立即拒绝。

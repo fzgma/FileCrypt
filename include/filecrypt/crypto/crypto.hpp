@@ -48,6 +48,14 @@ public:
 /// 使用密码学安全随机数生成公开 Salt 或 Nonce 字节。
 [[nodiscard]] Bytes random_bytes(std::size_t size);
 
+[[nodiscard]] SecureBytes random_key();
+[[nodiscard]] SecureBytes hkdf_sha256(std::span<const std::uint8_t> secret,
+    std::span<const std::uint8_t> info);
+[[nodiscard]] SecureBytes hmac_sha256(std::span<const std::uint8_t> key,
+    std::span<const std::uint8_t> input);
+[[nodiscard]] bool constant_time_equal(std::span<const std::uint8_t> a,
+    std::span<const std::uint8_t> b);
+
 class MessageBudget {
 public:
     /// 为算法建立实际 AEAD 输入字节计数器。

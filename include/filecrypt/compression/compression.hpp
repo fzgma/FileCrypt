@@ -18,6 +18,10 @@ struct DecompressionLimits {
 void validate_limits(const DecompressionLimits& limits);
 /// 从回调读取明文并流式输出一个带校验和、无字典的 Zstandard 帧。
 void compress(const Reader& read, const Writer& write, int level = 3);
+/// 独立记录使用无校验和的标准帧，拒绝多帧、字典、跳过帧及尾随字节。
+void compress_frame(const Reader& read, const Writer& write);
+void decompress_frame(std::span<const std::byte> frame, std::uint64_t expected,
+    const Writer& write, const DecompressionLimits& limits);
 /// 流式解压标准 Zstandard 帧序列并执行窗口及累计输出限制。
 void decompress(const Reader& read, const Writer& write, const DecompressionLimits& limits = {});
 }
