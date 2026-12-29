@@ -1,4 +1,8 @@
 #include "operations.hpp"
+#include "container.hpp"
+#include "directory.hpp"
+#include "../../utils/path.hpp"
+#include "../../utils/reader_stream.hpp"
 #include <filecrypt/format/v2/header.hpp>
 #include <filecrypt/format/v2/kdf.hpp>
 #include <filecrypt/io/file.hpp>
@@ -74,5 +78,98 @@ FileInfo inspect(std::istream& input) {
         {"KDF Footer 长度", std::to_string(footer_size) + " 字节"},
         {"检查范围", "仅公共头结构、KDF 参数读取与公开长度边界；公开字段未经认证，Manifest 与 Data 未验证"}};
     return info;
+}
+
+using container::View;
+
+ManifestInfo inspect_manifest(std::istream& input, View password, const crypto::KdfLimits& limits,
+    const directory::Limits& directory_limits) {
+    auto [suite, compressed, tree] = container::read_contents(input, password, limits, directory_limits);
+    return {suite == format::v2::Suite::aes256_gcm ? "AES-256-GCM" : "XChaCha20-Poly1305",
+        compressed, tree.total, tree.lengths.size(), std::move(tree.entries)};
+}
+
+void rekey(std::istream& input, io::OutputTransaction& output, View old_password, View new_password,
+    const RekeyOptions& options) {
+    const auto expected = container::rewrite(input, [&](auto bytes) { output.write(bytes); },
+        old_password, new_password, options);
+    if (output.size() != expected.size()) throw OperationError(ErrorCode::io_error, "换密输出长度不符");
+    // 这里读取的是本次生成的新密文。回读失败不能归因于用户的旧密码。
+    progress::report(progress::Stage::readback);
+    try {
+        output.seek(0);
+        utils::ReaderStreamBuffer buffer([&](auto bytes) { return output.read(bytes); },
+            [&](auto offset) { output.seek(offset); }, output.size());
+        std::istream check(&buffer);
+        check.exceptions(std::ios::badbit);
+        expected.verify(check, new_password, options);
+    } catch (const crypto::AuthenticationError&) {
+        throw OperationError(ErrorCode::io_error, "新密文回读认证失败，未提交输出");
+    } catch (const io::UnexpectedEndOfInput&) {
+        throw OperationError(ErrorCode::io_error, "新密文回读不完整，未提交输出");
+    } catch (const FormatError&) {
+        throw OperationError(ErrorCode::io_error, "新密文回读结构异常，未提交输出");
+    }
+}
+
+void encrypt(const std::filesystem::path& path, const std::filesystem::path& destination,
+    View password, const EncryptOptions& options) {
+    const auto snapshot = io::inspect_source(path);
+    using format::v2::Suite;
+    using format::v2::KdfParameters;
+    Suite suite;
+    switch (options.algorithm) {
+    case crypto::Algorithm::aes256_gcm: suite = Suite::aes256_gcm; break;
+    case crypto::Algorithm::xchacha20_poly1305: suite = Suite::xchacha20_poly1305; break;
+    default: throw std::invalid_argument("不支持的 v2 算法");
+    }
+    std::optional<KdfParameters> custom;
+    if (options.v2_kdf) {
+        const auto& p = *options.v2_kdf;
+        custom = KdfParameters{p.memory_kib, p.iterations, p.parallelism};
+    }
+    const auto encrypt_source = [&](Manifest& tree, const compression::Reader& read, auto verify_source) {
+        io::OutputTransaction output(destination);
+        container::encode(tree, options.directory_limits, read, [&](auto bytes) { output.write(bytes); },
+            suite, password, options.limits, custom, options.compressed);
+        verify_source();
+        progress::report(progress::Stage::commit);
+        output.commit();
+    };
+    if (snapshot.directory) {
+        DirectorySource source(path, destination, options.directory_limits);
+        encrypt_source(source.tree, [&](auto bytes) { return source.read(bytes); }, [&] { source.verify(); });
+    } else {
+        io::SourceFile source(path, snapshot);
+        Manifest tree;
+        tree.entries.push_back({UINT32_MAX, false, utils::display_filename(path), snapshot.size});
+        encrypt_source(tree, [&](auto bytes) { return source.read(bytes); }, [&] { source.verify_unchanged(); });
+    }
+}
+
+std::filesystem::path decrypt(std::istream& input, const std::filesystem::path& destination,
+    View password, const crypto::KdfLimits& limits, const compression::DecompressionLimits& policy,
+    bool, const directory::Limits& directory_limits) {
+    std::unique_ptr<DirectoryOutput> tree;
+    std::unique_ptr<io::OutputTransaction> output;
+    const auto ensure_output = [&]() -> io::OutputTransaction& {
+        if (!output) output = std::make_unique<io::OutputTransaction>(destination);
+        return *output;
+    };
+    container::decode(input, password, limits, policy, [&](auto bytes) {
+        if (tree) tree->write(bytes);
+        else ensure_output().write(bytes);
+    }, &directory_limits, [&](std::vector<Entry> entries) {
+        tree = std::make_unique<DirectoryOutput>(destination, std::move(entries));
+    });
+    progress::report(progress::Stage::commit);
+    if (tree) tree->commit();
+    else ensure_output().commit();
+    return destination;
+}
+
+void verify(std::istream& input, View password, const crypto::KdfLimits& limits,
+    const compression::DecompressionLimits& policy, const directory::Limits& directory_limits) {
+    container::decode(input, password, limits, policy, [](auto) {}, &directory_limits, {}, progress::Stage::verify);
 }
 }

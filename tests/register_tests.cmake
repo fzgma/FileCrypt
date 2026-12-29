@@ -1,5 +1,5 @@
 # Single source of test commands, labels and timeouts.
-foreach(group empty boundary fragments malformed chunks frames)
+foreach(group empty boundary fragments malformed chunks frames stream rollback rekey cancel)
     add_test(NAME v2_single_${group} COMMAND ${FILECRYPT_TEST_RUNNER} "${v2_single_test_command}" ${group})
     set_tests_properties(v2_single_${group} PROPERTIES LABELS "unit;v2" RUN_SERIAL TRUE)
 endforeach()

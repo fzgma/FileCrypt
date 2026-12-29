@@ -117,10 +117,10 @@ void version_dispatch_tests(const std::filesystem::path& path) {
     constexpr std::array<std::uint8_t, 1> password{1};
     // 父目录不存在；提前创建输出事务会产生 IO 错误，不能掩盖版本不支持。
     const auto output = path.parent_path() / "missing-version-output" / "output";
-    auto unsupported = [](auto action) {
+    auto rejects_version = [](auto action, ErrorCode expected = ErrorCode::unsupported_format) {
         try { action(); }
         catch (const FormatError& error) {
-            check(error.code() == ErrorCode::unsupported_format, "Wrong version dispatch error");
+            check(error.code() == expected, "Wrong version dispatch error");
             return;
         }
         throw std::runtime_error("Unknown version entered an operation");
@@ -129,16 +129,17 @@ void version_dispatch_tests(const std::filesystem::path& path) {
         const std::array prefix{std::byte{'F'}, std::byte{'C'}, std::byte{'R'}, std::byte{'Y'},
             static_cast<std::byte>(version & 255), static_cast<std::byte>(version >> 8)};
         write_fixture(path, prefix);
-        if (version != 2) unsupported([&] { (void)app::inspect_file(path); });
+        if (version != 2) rejects_version([&] { (void)app::inspect_file(path); });
         const auto info = app::try_inspect_file(path);
         check(!info && info.error().code == (version == 2 ? ErrorCode::invalid_format : ErrorCode::unsupported_format),
             "Info version category changed");
-        unsupported([&] { app::verify_file(path, password); });
-        unsupported([&] { (void)app::decrypt_file(path, output, password); });
-        unsupported([&] { app::rekey_file(path, output, password, password); });
+        const auto expected = version == 2 ? ErrorCode::invalid_format : ErrorCode::unsupported_format;
+        rejects_version([&] { app::verify_file(path, password); }, expected);
+        rejects_version([&] { (void)app::decrypt_file(path, output, password); }, expected);
+        rejects_version([&] { app::rekey_file(path, output, password, password); }, expected);
         app::RekeyOptions replacement;
         replacement.replace = true;
-        unsupported([&] { app::rekey_file(path, path, password, password, replacement); });
+        rejects_version([&] { app::rekey_file(path, path, password, password, replacement); }, expected);
         check(read_fixture(path) == std::vector<std::byte>(prefix.begin(), prefix.end()),
             "Unknown version modified source");
         check(!std::filesystem::exists(output.parent_path()), "Unknown version created output");

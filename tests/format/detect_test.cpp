@@ -61,7 +61,8 @@ int main() {
             filecrypt::app::EncryptOptions encrypt_options;
             encrypt_options.version = static_cast<std::uint16_t>(version);
             constexpr std::array<std::uint8_t, 1> password{1};
-            require_unsupported([&] { filecrypt::app::encrypt_file({}, {}, password, encrypt_options); });
+            if (version != 2)
+                require_unsupported([&] { filecrypt::app::encrypt_file({}, {}, password, encrypt_options); });
         }
         std::cout << "Version detection tests passed\n";
         return 0;

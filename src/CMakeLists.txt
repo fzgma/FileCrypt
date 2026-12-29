@@ -42,7 +42,7 @@ target_compile_features(filecrypt_compression PUBLIC cxx_std_23)
 # 应用层拥有版本分发与流程编排，CLI 不直接依赖版本格式类型。
 add_library(filecrypt_app app/operations.cpp app/v1/operations.cpp app/v1/sample.cpp
     app/v1/crypt.cpp app/v1/file_type.cpp app/v1/directory.cpp
-    app/v2/manifest.cpp app/v2/container.cpp
+    app/v2/manifest.cpp app/v2/directory.cpp app/v2/container.cpp
     app/v2/empty_file.cpp app/v2/sample.cpp app/v2/operations.cpp)
 add_library(FileCrypt::App ALIAS filecrypt_app)
 target_include_directories(filecrypt_app PUBLIC "${PROJECT_SOURCE_DIR}/include")

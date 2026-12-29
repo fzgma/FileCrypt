@@ -49,6 +49,8 @@ struct EncryptOptions {
     crypto::Argon2idParameters kdf{65536, 3, 1};
     crypto::KdfLimits limits{262144, 10, 16};
     directory::Limits directory_limits{};
+    // v2 默认参数由协议确定。显式设置时写入 Footer，kdf 字段仅供 v1。
+    std::optional<crypto::Argon2idParameters> v2_kdf;
 };
 
 struct ManifestEntry {
@@ -58,6 +60,19 @@ struct ManifestEntry {
     std::uint64_t size;
     bool operator==(const ManifestEntry&) const = default;
 };
+
+struct ManifestInfo {
+    std::string algorithm;
+    bool compressed;
+    std::uint64_t total;
+    std::uint64_t data_records;
+    std::vector<ManifestEntry> entries;
+};
+
+/// 只认证 v2 公共头和完整清单，不读取或验证 Data。
+[[nodiscard]] ManifestInfo inspect_manifest(const std::filesystem::path& path,
+    std::span<const std::uint8_t> password, const crypto::KdfLimits& limits = {262144, 10, 16},
+    const directory::Limits& directory_limits = {});
 
 struct RekeyOptions {
     bool replace{false};
@@ -76,8 +91,9 @@ void verify_file(const std::filesystem::path& path, std::span<const std::uint8_t
     const crypto::KdfLimits& limits = {262144, 10, 16},
     const compression::DecompressionLimits& decompression_limits = {},
     const directory::Limits& directory_limits = {});
-/// 流式换密并完整回读校验；默认另存，显式替换时输出必须为输入路径。
-void rekey_file(const std::filesystem::path& input, const std::filesystem::path& output,
+/// 返回实际换密范围。仅完整换密验证所有记录。
+enum class RekeyScope { header, complete };
+RekeyScope rekey_file(const std::filesystem::path& input, const std::filesystem::path& output,
     std::span<const std::uint8_t> old_password, std::span<const std::uint8_t> new_password,
     const RekeyOptions& options = {});
 /// 根据明确版本和选项生成格式样本，不执行真实加密。

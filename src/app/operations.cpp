@@ -1,6 +1,7 @@
 #include <filecrypt/progress.hpp>
 #include <filecrypt/app/operations.hpp>
 #include <filecrypt/format/detect.hpp>
+#include <filecrypt/format/v2/header.hpp>
 #include <filecrypt/io/file.hpp>
 #include <filecrypt/io/source.hpp>
 #include <filecrypt/io/output.hpp>
@@ -16,6 +17,8 @@ namespace {
 /// 版本操作只接收公共请求和 IO 能力，不向公共层暴露版本格式对象。
 struct VersionOperations {
     FileInfo (*inspect)(std::istream&);
+    ManifestInfo (*manifest)(std::istream&, std::span<const std::uint8_t>,
+        const crypto::KdfLimits&, const directory::Limits&);
     void (*verify)(std::istream&, std::span<const std::uint8_t>, const crypto::KdfLimits&,
         const compression::DecompressionLimits&, const directory::Limits&);
     void (*rekey)(std::istream&, io::OutputTransaction&, std::span<const std::uint8_t>,
@@ -32,8 +35,11 @@ struct VersionOperations {
 template<typename Operation>
 Operation operations_for_version(std::uint16_t version, Operation VersionOperations::* member) {
     static constexpr VersionOperations v1_operations{
-        v1::inspect, v1::verify, v1::rekey, v1::sample, v1::encrypt, v1::decrypt};
-    static constexpr VersionOperations v2_operations{.inspect = v2::inspect, .sample = v2::sample};
+        v1::inspect, nullptr, v1::verify, v1::rekey, v1::sample, v1::encrypt, v1::decrypt};
+    static constexpr VersionOperations v2_operations{
+        .inspect = v2::inspect, .manifest = v2::inspect_manifest, .verify = v2::verify,
+        .rekey = v2::rekey, .sample = v2::sample,
+        .encrypt = v2::encrypt, .decrypt = v2::decrypt};
     const VersionOperations* operations{};
     switch (version) {
     case 1: operations = &v1_operations; break;
@@ -48,7 +54,7 @@ Operation operations_for_version(std::uint16_t version, Operation VersionOperati
 }
 
 /// 持有源句柄完成换密及回读；复核源状态后才发布或替换最终文件。
-void rekey_file(const std::filesystem::path& path, const std::filesystem::path& destination,
+RekeyScope rekey_file(const std::filesystem::path& path, const std::filesystem::path& destination,
     std::span<const std::uint8_t> old_password, std::span<const std::uint8_t> new_password,
     const RekeyOptions& options) {
     if (path.empty() || destination.empty() || old_password.empty() || new_password.empty())
@@ -75,8 +81,12 @@ void rekey_file(const std::filesystem::path& path, const std::filesystem::path& 
             if (count == 0) throw io::UnexpectedEndOfInput();
             position += count;
         }
-        const auto rekey = operations_for_version(format::detect_version(prefix), &VersionOperations::rekey);
-        utils::ReaderStreamBuffer buffer([&](std::span<std::byte> bytes) { return source->read(bytes); }, prefix);
+        const auto version = format::detect_version(prefix);
+        const auto rekey = operations_for_version(version, &VersionOperations::rekey);
+        if (version == 2 && snapshot.size < format::v2::header_prefix_size) throw io::UnexpectedEndOfInput();
+        source->seek(0);
+        utils::ReaderStreamBuffer buffer([&](auto bytes) { return source->read(bytes); },
+            [&](auto offset) { source->seek(offset); }, snapshot.size);
         std::istream input(&buffer);
         input.exceptions(std::ios::badbit);
         auto output = options.replace ? std::make_unique<io::OutputTransaction>(output_path, snapshot)
@@ -87,6 +97,7 @@ void rekey_file(const std::filesystem::path& path, const std::filesystem::path& 
         source.reset();
         progress::report(progress::Stage::commit);
         output->commit();
+        return version == 2 && !options.full ? RekeyScope::header : RekeyScope::complete;
     } catch (const crypto::AuthenticationError&) {
         throw OperationError(ErrorCode::authentication_failed, "认证失败，旧密码错误或文件已损坏");
     } catch (const FormatError& error) {
@@ -139,6 +150,20 @@ void verify_file(const std::filesystem::path& path, std::span<const std::uint8_t
     } catch (const std::filesystem::filesystem_error&) {
         throw OperationError(ErrorCode::io_error, "无法访问验证所需的文件或临时目录");
     }
+}
+
+ManifestInfo inspect_manifest(const std::filesystem::path& path, std::span<const std::uint8_t> password,
+    const crypto::KdfLimits& limits, const directory::Limits& directory_limits) try {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw OperationError(ErrorCode::io_error, "无法打开输入文件");
+    std::array<std::byte, format::identification_size> prefix{};
+    io::read_exact(input, prefix);
+    const auto inspect = operations_for_version(format::detect_version(prefix), &VersionOperations::manifest);
+    input.seekg(0);
+    if (!input) throw OperationError(ErrorCode::io_error, "无法定位输入文件");
+    return inspect(input, password, limits, directory_limits);
+} catch (const io::UnexpectedEndOfInput&) {
+    throw FormatError("加密文件被截断");
 }
 
 /// 读取最小识别前缀后分发到对应版本的公开信息流程。
