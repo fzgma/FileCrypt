@@ -119,6 +119,11 @@ FileOptions parse_file_options(CommandKind command, int argc, char** argv, int f
     const bool encrypting = command == CommandKind::encrypt;
     for (int i = first_option; i < argc; ++i) {
         const auto name = std::string_view(argv[i]);
+        if (name == "--no-progress") {
+            claim_option(seen, name);
+            options.no_progress = true;
+            continue;
+        }
         if (name == "--replace" && command == CommandKind::rekey) {
             claim_option(seen, "--replace");
             options.replace = true;

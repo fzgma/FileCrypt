@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include "operations.hpp"
 #include "file_type.hpp"
 #include "directory.hpp"
@@ -24,7 +25,7 @@ crypto::Algorithm cipher_algorithm(std::uint16_t id) {
     switch (id) {
     case 1: return crypto::Algorithm::aes256_gcm;
     case 2: return crypto::Algorithm::xchacha20_poly1305;
-    default: throw std::invalid_argument("Unsupported v1 algorithm");
+    default: throw std::invalid_argument("不支持的 v1 算法");
     }
 }
 
@@ -33,7 +34,7 @@ std::uint16_t algorithm_id(crypto::Algorithm algorithm) {
     switch (algorithm) {
     case crypto::Algorithm::aes256_gcm: return 1;
     case crypto::Algorithm::xchacha20_poly1305: return 2;
-    default: throw std::invalid_argument("Unsupported cipher algorithm");
+    default: throw std::invalid_argument("不支持的加密算法");
     }
 }
 
@@ -46,6 +47,7 @@ crypto::Bytes crypto_bytes(std::span<const std::byte> bytes) {
 
 /// 读取有界输入块，区分正常文件末尾和读取错误。
 std::size_t read_stream(std::istream& input, std::span<std::byte> bytes) {
+    progress::check();
     input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (input.bad() || (input.fail() && !input.eof())) {
         throw OperationError(ErrorCode::io_error, "输入文件读取失败");
@@ -67,7 +69,7 @@ std::uint64_t process_stream(std::istream& input, crypto::CipherContext& cipher,
     std::uint64_t written{};
     while (const auto count = read_stream(input, std::as_writable_bytes(std::span(buffer)))) {
         const auto part = cipher.update(std::span(buffer).first(count));
-        if (part.size() > max_output - written) throw std::length_error("Directory output exceeds policy");
+        if (part.size() > max_output - written) throw std::length_error("目录内容超过输出上限");
         if (output) output->write(std::as_bytes(std::span(part)));
         written += part.size();
     }
@@ -84,9 +86,10 @@ struct EncryptedPrefix {
 crypto::SecureBytes derive_payload_key(const EncryptedPrefix& prefix,
     std::span<const std::uint8_t> password, const crypto::KdfLimits& limits) {
     const auto& p = prefix.metadata.kdf_parameters;
-    return crypto::derive_key(password, crypto_bytes(prefix.metadata.salt),
+    auto key = crypto::derive_key(password, crypto_bytes(prefix.metadata.salt),
         {p.memory_cost_kib, p.time_cost, p.parallelism}, limits,
         format::algorithm_definition(prefix.header.algorithm).key_size);
+    return key;
 }
 
 /// 解密与验证共用前缀读取；AAD 始终使用磁盘原始字节。
@@ -101,7 +104,7 @@ EncryptedPrefix read_encrypted_prefix(std::istream& input, const directory::Limi
     auto metadata = format::deserialize_metadata(header, metadata_bytes);
     if (metadata.index_length) {
         if (*metadata.index_length == 0) throw FormatError("目录索引长度不能为零");
-        if (*metadata.index_length > limits.max_index_bytes) throw std::length_error("Directory Index exceeds policy");
+        if (*metadata.index_length > limits.max_index_bytes) throw std::length_error("目录索引超过上限");
     }
     return {header, std::move(metadata), crypto_bytes(format::build_aad(bytes, metadata_bytes))};
 }
@@ -109,14 +112,15 @@ EncryptedPrefix read_encrypted_prefix(std::istream& input, const directory::Limi
 /// 完整认证后返回；空输出表示只计数并丢弃明文，不创建临时文件。
 void authenticate_payload(std::istream& input, const EncryptedPrefix& prefix,
     std::span<const std::uint8_t> password, const crypto::KdfLimits& limits,
-    io::OutputTransaction* output, std::uint64_t max_output) {
+    io::OutputTransaction* output, std::uint64_t max_output, progress::Stage stage) {
     const auto& metadata = prefix.metadata;
     const auto key = derive_payload_key(prefix, password, limits);
+    progress::report(stage);
     crypto::CipherContext cipher(cipher_algorithm(prefix.header.algorithm), crypto::Direction::decrypt,
         key, crypto_bytes(metadata.nonce), prefix.aad);
     const auto written = process_stream(input, cipher, output, max_output);
     const auto final = cipher.finish(crypto_bytes(metadata.tag));
-    if (final.output.size() > max_output - written) throw std::length_error("Directory output exceeds policy");
+    if (final.output.size() > max_output - written) throw std::length_error("目录内容超过输出上限");
     if (output) output->write(std::as_bytes(std::span(final.output)));
 }
 
@@ -176,13 +180,13 @@ void validate_rekey_output(io::OutputTransaction& output, const EncryptedPrefix&
     const bool is_directory = prefix.metadata.index_length.has_value();
     const auto index_length = prefix.metadata.index_length.value_or(0);
     crypto::SecureBytes index;
-    if (index_length > index.max_size()) throw std::length_error("Directory Index exceeds container capacity");
+    if (index_length > index.max_size()) throw std::length_error("目录索引超过容器容量上限");
     std::uint64_t total{};
     // 目录 File Data 的内容不需要保留；索引解析在新密文认证成功和总长度确定后进行。
     auto consume = [&](std::span<const std::byte> bytes) {
         if (!is_directory) return;
         if (bytes.size() > options.directory_limits.max_output_bytes - total)
-            throw std::length_error("Directory output exceeds policy");
+            throw std::length_error("目录内容超过输出上限");
         total += bytes.size();
         const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(bytes.size(), index_length - index.size()));
         const auto part = bytes.first(count);
@@ -225,6 +229,7 @@ void rekey(std::istream& input, io::OutputTransaction& output,
     replacement.aad = crypto_bytes(format::build_aad(replacement.header, metadata));
     auto old_key = derive_payload_key(prefix, old_password, options.limits);
     const auto new_key = derive_payload_key(replacement, new_password, options.limits);
+    progress::report(progress::Stage::rekey);
     crypto::CipherContext decryptor(algorithm, crypto::Direction::decrypt, old_key,
         crypto_bytes(prefix.metadata.nonce), prefix.aad);
     old_key.clear();
@@ -235,7 +240,7 @@ void rekey(std::istream& input, io::OutputTransaction& output,
         ? options.directory_limits.max_output_bytes : std::numeric_limits<std::uint64_t>::max();
     std::uint64_t total{};
     auto transfer = [&](std::span<const std::uint8_t> bytes) {
-        if (bytes.size() > max_output - total) throw std::length_error("Directory output exceeds policy");
+        if (bytes.size() > max_output - total) throw std::length_error("目录内容超过输出上限");
         total += bytes.size();
         write_cipher(encryptor, output, std::as_bytes(bytes));
     };
@@ -253,6 +258,7 @@ void rekey(std::istream& input, io::OutputTransaction& output,
         [](std::uint8_t value) { return static_cast<std::byte>(value); });
     output.seek(format::header_size);
     output.write(format::serialize_metadata(replacement.header, metadata));
+    progress::report(progress::Stage::readback);
     validate_rekey_output(output, replacement, new_key, options);
 }
 
@@ -271,13 +277,14 @@ void encrypt(const std::filesystem::path& path, const std::filesystem::path& des
         header.file_type = 0;
     }
     // AEAD 限制计数压缩后的字节，不能用原始大小提前拒绝可压缩输入。
-    if (!options.compressed && (is_directory ? scan->payload_size : std::filesystem::file_size(path)) > crypto::message_limit(options.algorithm)) {
-        throw std::length_error("File too large for selected AEAD");
+    const auto input_size = is_directory ? scan->payload_size : std::filesystem::file_size(path);
+    if (!options.compressed && input_size > crypto::message_limit(options.algorithm)) {
+        throw std::length_error("文件超过所选算法的单消息上限");
     }
     std::ifstream input;
     if (!is_directory) {
         input.open(path, std::ios::binary);
-        if (!input) throw std::runtime_error("Cannot open input file");
+        if (!input) throw std::runtime_error("无法打开输入文件");
         header.file_type = detect_file_type(path, input);
     }
     header.metadata_length = format::metadata_layout(header).metadata_size;
@@ -299,28 +306,31 @@ void encrypt(const std::filesystem::path& path, const std::filesystem::path& des
     const auto aad = crypto_bytes(format::build_aad(header, metadata));
     const auto key = crypto::derive_key(password, salt, options.kdf, options.limits,
         format::algorithm_definition(header.algorithm).key_size);
+    progress::report(progress::Stage::encrypt, 0, input_size);
     crypto::CipherContext cipher(options.algorithm, crypto::Direction::encrypt, key, nonce, aad);
     io::OutputTransaction output(destination);
     output.write(format::serialize(header));
     output.write(format::serialize_metadata(header, metadata));
-    if (is_directory) {
-        DirectoryReader reader(*scan);
-        if (options.compressed) {
-            compression::compress([&](std::span<std::byte> bytes) { return reader.read(bytes); },
-                [&](std::span<const std::byte> bytes) { write_cipher(cipher, output, bytes); });
-        } else {
-            crypto::SecureBytes buffer(65536);
-            while (const auto count = reader.read(std::as_writable_bytes(std::span(buffer))))
-                write_cipher(cipher, output, std::as_bytes(std::span(buffer).first(count)));
-        }
-        verify_scan(*scan);
-    } else if (options.compressed) {
-        compression::compress(
-            [&](std::span<std::byte> bytes) { return read_stream(input, bytes); },
+    std::optional<DirectoryReader> reader;
+    if (scan) reader.emplace(*scan);
+    std::uint64_t processed = 0;
+    const auto read = [&](std::span<std::byte> bytes) {
+        const auto count = reader ? reader->read(bytes) : read_stream(input, bytes);
+        if (count > input_size - processed) throw OperationError(ErrorCode::io_error, "加密期间输入长度发生变化");
+        processed += count;
+        progress::report(progress::Stage::encrypt, processed, input_size);
+        return count;
+    };
+    if (options.compressed) {
+        compression::compress(read,
             [&](std::span<const std::byte> bytes) { write_cipher(cipher, output, bytes); });
     } else {
-        process_stream(input, cipher, &output);
+        crypto::SecureBytes buffer(65536);
+        while (const auto count = read(std::as_writable_bytes(std::span(buffer))))
+            write_cipher(cipher, output, std::as_bytes(std::span(buffer).first(count)));
     }
+    if (processed != input_size) throw OperationError(ErrorCode::io_error, "加密期间输入长度发生变化");
+    if (scan) verify_scan(*scan);
     // Tag 占位不参与 AAD；终结后只回写 Metadata，认证字节与初始构造保持一致。
     const auto final = cipher.finish();
     output.write(std::as_bytes(std::span(final.output)));
@@ -330,6 +340,7 @@ void encrypt(const std::filesystem::path& path, const std::filesystem::path& des
     output.write(format::serialize_metadata(header, metadata));
     if (input.is_open()) input.close();
     if (scan) verify_scan(*scan);
+    progress::report(progress::Stage::commit);
     output.commit();
 }
 
@@ -343,7 +354,7 @@ void verify(std::istream& input, std::span<const std::uint8_t> password,
     auto payload = compressed || is_directory ? io::OutputTransaction::create_temporary() : nullptr;
     const auto max_output = is_directory && !compressed ? directory_limits.max_output_bytes
         : std::numeric_limits<std::uint64_t>::max();
-    authenticate_payload(input, prefix, password, limits, payload.get(), max_output);
+    authenticate_payload(input, prefix, password, limits, payload.get(), max_output, progress::Stage::verify);
     if (compressed) {
         // 解压器只接收完整认证后的内容；普通文件解压结果直接丢弃。
         payload->seek(0);
@@ -378,7 +389,7 @@ std::filesystem::path decrypt(std::istream& input, const std::filesystem::path& 
     io::OutputTransaction output(resolved_destination);
     const auto max_output = is_directory && !(header.flags & compressed_flag)
         ? directory_limits.max_output_bytes : std::numeric_limits<std::uint64_t>::max();
-    authenticate_payload(input, prefix, password, limits, &output, max_output);
+    authenticate_payload(input, prefix, password, limits, &output, max_output, progress::Stage::decrypt);
     if ((header.flags & compressed_flag) != 0) {
         // 只有 finish 验证通过，压缩载荷才允许进入解压器；中间事务始终不发布。
         output.seek(0);
@@ -389,10 +400,11 @@ std::filesystem::path decrypt(std::istream& input, const std::filesystem::path& 
             [&](std::span<std::byte> bytes) { return output.read(bytes); },
             [&](std::span<const std::byte> bytes) { restored.write(bytes); }, effective_limits);
         if (is_directory) restore_directory(restored, *metadata.index_length, resolved_destination, directory_limits);
-        else restored.commit();
+        else { progress::report(progress::Stage::commit); restored.commit(); }
     } else if (is_directory) {
         restore_directory(output, *metadata.index_length, resolved_destination, directory_limits);
     } else {
+        progress::report(progress::Stage::commit);
         output.commit();
     }
     return resolved_destination;

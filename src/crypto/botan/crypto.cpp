@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include <filecrypt/crypto/crypto.hpp>
 
 #include <botan/aead.h>
@@ -46,13 +47,14 @@ SecureBytes derive_key(std::span<const std::uint8_t> password,
         parameters.memory_kib < std::uint64_t{8} * parameters.parallelism ||
         salt.size() < 8 || salt.size() > std::numeric_limits<std::uint32_t>::max() ||
         password.size() > std::numeric_limits<std::uint32_t>::max() || key_size != 32) {
-        throw std::invalid_argument("Invalid Argon2id parameters, input or key size");
+        throw std::invalid_argument("Argon2id 参数、输入或密钥长度不合法");
     }
     if (parameters.memory_kib > limits.max_memory_kib ||
         parameters.iterations > limits.max_iterations ||
         parameters.parallelism > limits.max_parallelism) {
-        throw std::length_error("Argon2id resource limit exceeded");
+        throw std::length_error("Argon2id 内存、迭代次数或并行度超过本机上限");
     }
+    progress::report(progress::Stage::derive);
     auto family = Botan::PasswordHashFamily::create_or_throw("Argon2id");
     auto hash = family->from_params(parameters.memory_kib, parameters.iterations,
         parameters.parallelism);
@@ -61,6 +63,7 @@ SecureBytes derive_key(std::span<const std::uint8_t> password,
     const auto* password_data = password.empty() ? "" :
         reinterpret_cast<const char*>(password.data());
     hash->derive_key(key.data(), key.size(), password_data, password.size(), salt.data(), salt.size());
+    progress::check();
     return key;
 }
 
@@ -80,7 +83,7 @@ MessageBudget::MessageBudget(Algorithm algorithm) : limit_(message_limit(algorit
 /// 用减法检查累计消息大小，避免整数溢出。
 void MessageBudget::consume(std::uint64_t size) {
     if (size > limit_ - used_) {
-        throw std::length_error("File too large for selected AEAD");
+        throw std::length_error("文件超过所选算法的单消息上限");
     }
     used_ += size;
 }

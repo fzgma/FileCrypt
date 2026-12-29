@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include <filecrypt/compression/compression.hpp>
 #include <filecrypt/error.hpp>
 #include <zstd.h>
@@ -24,7 +25,7 @@ struct Buffer {
 std::size_t checked(std::size_t result, bool decoding = false) {
     if (ZSTD_isError(result)) {
         if (ZSTD_getErrorCode(result) == ZSTD_error_frameParameter_windowTooLarge) {
-            throw std::length_error("Zstandard window exceeds runtime limit");
+            throw std::length_error("Zstandard 解压窗口超过上限");
         }
         if (ZSTD_getErrorCode(result) == ZSTD_error_memory_allocation) throw std::bad_alloc();
         if (decoding) throw OperationError(ErrorCode::invalid_format, "压缩载荷无效或已损坏");
@@ -35,6 +36,7 @@ std::size_t checked(std::size_t result, bool decoding = false) {
 
 /// 读取一个有界数据块并拒绝违反回调约定的长度。
 std::size_t read_chunk(const Reader& read, Buffer& buffer) {
+    progress::check();
     const auto count = read(buffer.bytes);
     if (count > buffer.bytes.size()) {
         throw std::logic_error("Compression reader returned an invalid length");
@@ -100,11 +102,12 @@ void decompress(const Reader& read, const Writer& write, const DecompressionLimi
         std::size_t produced;
         do {
             ZSTD_outBuffer output{target.bytes.data(), target.bytes.size(), 0};
+            progress::check();
             remaining = checked(ZSTD_decompressStream(context.get(), &output, &input), true);
             produced = output.pos;
             // 累计上限跨帧保持，先减后比较避免 total + produced 溢出。
             if (produced > limits.max_output_bytes - total) {
-                throw std::length_error("Decompressed output exceeds runtime limit");
+                throw std::length_error("累计解压数据超过上限");
             }
             total += produced;
             if (produced > 0) {

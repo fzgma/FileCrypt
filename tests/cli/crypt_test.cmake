@@ -23,6 +23,9 @@ function(run_success password_file)
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "文件命令失败：${ARGN}\n${error}")
     endif()
+    if(error MATCHES "派生密钥|校验清单|提交输出|[0-9]%")
+        message(FATAL_ERROR "重定向 stderr 时不应显示进度：${error}")
+    endif()
     set(last_output "${output}" PARENT_SCOPE)
 endfunction()
 
@@ -107,6 +110,7 @@ run_failure(encrypt-password.txt "${TEST_DIR}/invalid.fcry" encrypt "${source}" 
     memory-kib 0)
 
 # 同一选项的不同写法也必须判为重复，开关冲突不能靠顺序覆盖。
+expect_option_error("选项重复或冲突" --no-progress --no-progress)
 expect_option_error("选项重复或冲突" algorithm aes -a xchacha)
 expect_option_error("选项重复或冲突" compress no-compress)
 expect_option_error("选项重复或冲突" -z compress)

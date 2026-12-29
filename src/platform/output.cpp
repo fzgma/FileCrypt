@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include <filecrypt/io/output.hpp>
 #include <filecrypt/error.hpp>
 #include "../utils/source_snapshot.hpp"
@@ -127,6 +128,7 @@ struct OutputTransaction::Impl {
         std::memcpy(rename_info->FileName, name.data(), bytes);
         verify_replacement();
         // 保持新文件的独占句柄直至改名完成，避免关闭与按路径重新打开之间的竞态。
+        progress::check();
         if (!SetFileInformationByHandle(handle, FileRenameInfo, rename_info.get(), static_cast<DWORD>(capacity)))
             throw OperationError(ErrorCode::io_error,
                 std::format("无法替换原文件；请检查文件占用和目录权限（Windows 错误 {}）", GetLastError()).c_str());
@@ -140,6 +142,7 @@ struct OutputTransaction::Impl {
             throw OperationError(ErrorCode::io_error, "临时密文已变化，取消替换");
         verify_replacement();
         // 两个名称均相对同一父目录句柄解释，不跟随被换走的祖先路径。
+        progress::check();
         if (renameat(parent_descriptor, temporary_name.c_str(), parent_descriptor, destination.filename().c_str()) != 0)
             throw OperationError(ErrorCode::io_error, "无法替换原文件；请检查文件占用和目录权限");
 #endif
@@ -375,6 +378,7 @@ void OutputTransaction::commit() {
     const auto handle = impl_->handle;
     impl_->handle = INVALID_HANDLE_VALUE;
     if (!CloseHandle(handle)) throw OperationError(ErrorCode::io_error, "输出文件关闭失败");
+    progress::check();
     if (!MoveFileExW(impl_->temporary.c_str(), impl_->destination.c_str(), MOVEFILE_WRITE_THROUGH)) {
         const auto error = GetLastError();
         if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS || destination_exists(impl_->destination))
@@ -389,6 +393,7 @@ void OutputTransaction::commit() {
     const auto descriptor = impl_->descriptor;
     impl_->descriptor = -1;
     if (::close(descriptor) != 0) throw OperationError(ErrorCode::io_error, "输出文件关闭失败");
+    progress::check();
     if (link(impl_->temporary.c_str(), impl_->destination.c_str()) != 0) {
         if (errno == EEXIST) throw OperationError(ErrorCode::output_conflict, "输出路径已存在，拒绝覆盖");
         throw OperationError(ErrorCode::io_error, "输出文件提交失败");

@@ -25,11 +25,13 @@ inline void print_help(std::string_view topic = {}) {
   -h                                     查看总览
 
 详细帮助：filecrypt help <完整命令名>
+处理时按 Ctrl+C 请求取消，--no-progress 可关闭终端进度。
 资源上限：filecrypt help limits
 )"sv},
         {"encrypt", R"(用法：filecrypt encrypt|-e <输入> <输出> [选项]
 
   algorithm, -a aes|xchacha   加密算法，默认 aes
+  --no-progress              关闭终端进度，仍可按 Ctrl+C 取消
   compress, -z               启用 Zstandard 压缩
   no-compress                不压缩（默认）
   memory-kib N               Argon2id 内存，默认 65536 KiB
@@ -107,6 +109,9 @@ v2 示例可指定 memory-kib N、iterations N、parallelism N，显式指定任
 帮助目标不接受 -e、-v 等命令简写。
 )"sv},
         {"limits", R"(资源上限：在命令路径之后使用 <参数名> <正整数>。
+
+终端进度仅写入 stderr，重定向后自动关闭。使用 --no-progress 可手动关闭。
+Ctrl+C 请求取消，密钥派生完成后再响应。提交完成后保留已发布的输出。
 
 KDF 上限（encrypt、decrypt、verify、rekey）：
   参数                    单位      默认值

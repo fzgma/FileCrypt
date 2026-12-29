@@ -2,6 +2,7 @@
 add_executable(filecrypt ../main.cpp ../platform/password.cpp)
 target_sources(filecrypt PRIVATE
     cli.cpp
+    progress.cpp
     options.cpp
     commands/crypt.cpp
     commands/verify.cpp

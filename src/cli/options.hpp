@@ -15,6 +15,7 @@ struct FileOptions {
     compression::DecompressionLimits decompression_limits{};
     directory::Limits directory_limits{};
     bool replace{false};
+    bool no_progress{false};
 };
 
 FileOptions parse_file_options(CommandKind command, int argc, char** argv, int first_option);

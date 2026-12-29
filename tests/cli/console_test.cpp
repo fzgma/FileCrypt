@@ -39,6 +39,70 @@ DWORD run_process(std::wstring command, DWORD flags = 0, bool hidden = false) {
     return result;
 }
 
+// 仅在本测试独占的隐藏控制台中发送事件，测试进程自身继续收集退出码。
+BOOL WINAPI ignore_interrupt(DWORD event) { return event == CTRL_C_EVENT; }
+
+void verify_interrupt(const std::wstring& executable, bool during_password) {
+    const auto input = GetStdHandle(STD_INPUT_HANDLE);
+    const auto output = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD original{}, count{}, pids[3]{};
+    if (GetConsoleProcessList(pids, 3) != 1 || !GetConsoleMode(input, &original) ||
+        !SetConsoleCtrlHandler(nullptr, FALSE) || !SetConsoleCtrlHandler(ignore_interrupt, TRUE))
+        throw std::runtime_error("Expected isolated interrupt test console");
+    const auto root = std::filesystem::current_path() / ("ctrl-c-" + std::to_string(GetCurrentProcessId()));
+    if (!std::filesystem::create_directory(root)) throw std::runtime_error("Cannot create interrupt fixture");
+    std::ofstream(root / "source.bin") << "test";
+    std::wstring command = L"\"" + executable + L"\" encrypt source.bin target.fcry iterations 8";
+    if (during_password) command += L" --no-progress";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    FillConsoleOutputCharacterW(output, L' ', 4096, {0, 0}, &count);
+    SetConsoleCursorPosition(output, {0, 0});
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0,
+            nullptr, root.c_str(), &startup, &process))
+        throw std::runtime_error("Cannot start interrupt test");
+    CloseHandle(process.hThread);
+    bool sent = false, typed = false;
+    for (int attempt = 0; attempt < 1000 && WaitForSingleObject(process.hProcess, 5) == WAIT_TIMEOUT; ++attempt) {
+        DWORD mode{};
+        if (!typed && GetConsoleMode(input, &mode) && !(mode & ENABLE_ECHO_INPUT)) {
+            if (!during_password) {
+                for (auto c : std::wstring(L"test\rtest\r")) {
+                    INPUT_RECORD key{};
+                    key.EventType = KEY_EVENT;
+                    key.Event.KeyEvent.bKeyDown = TRUE;
+                    key.Event.KeyEvent.wRepeatCount = 1;
+                    key.Event.KeyEvent.wVirtualKeyCode = c == L'\r' ? VK_RETURN : VkKeyScanW(c) & 255;
+                    key.Event.KeyEvent.uChar.UnicodeChar = c;
+                    WriteConsoleInputW(input, &key, 1, &count);
+                }
+            }
+            typed = true;
+        }
+        if (!typed) continue;
+        std::wstring capture(4096, L' ');
+        if (!ReadConsoleOutputCharacterW(output, capture.data(), 4096, {0, 0}, &count)) break;
+        if (capture.find(during_password ? L"密码" : L"派生密钥") == std::wstring::npos) continue;
+        if (GetConsoleProcessList(pids, 3) == 2) sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+        break;
+    }
+    DWORD result{}, restored{};
+    if (WaitForSingleObject(process.hProcess, 5000) != WAIT_OBJECT_0) {
+        TerminateProcess(process.hProcess, 1);
+        WaitForSingleObject(process.hProcess, 5000);
+    }
+    GetExitCodeProcess(process.hProcess, &result);
+    CloseHandle(process.hProcess);
+    SetConsoleCtrlHandler(ignore_interrupt, FALSE);
+    if (!sent || result != 130 || !GetConsoleMode(input, &restored) || restored != original ||
+        std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{}) != 1)
+        throw std::runtime_error(std::string(during_password ? "Password" : "Progress") +
+            " cancellation failure, sent=" + std::to_string(sent) + ", exit=" + std::to_string(result));
+    std::filesystem::remove(root / "source.bin");
+    std::filesystem::remove(root);
+}
+
 /// 在非 UTF-8 控制台验证中文输出、退出码及执行后的代码页恢复。
 void verify_console(const std::wstring& executable, const wchar_t* arguments,
         DWORD expected_exit, const wchar_t* expected_text) {
@@ -82,6 +146,8 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc == 4 && std::wstring(argv[1]) == L"--worker") {
             // 独立隐藏控制台同时验证 stdout、stderr 及原代码页恢复。
+            verify_interrupt(argv[2], true);
+            verify_interrupt(argv[2], false);
             verify_console(argv[2], L"-h", 0, L"用法：");
             // 旧控制台屏幕缓冲区对 emoji 的表示不稳定；完整 emoji 字节另由管道测试验证。
             verify_console(argv[2], L"sample unused.fcry \"中文🔑\"", 1, L"未知选项：中文");

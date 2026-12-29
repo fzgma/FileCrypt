@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include <filecrypt/app/operations.hpp>
 #include <filecrypt/format/detect.hpp>
 #include <filecrypt/io/file.hpp>
@@ -84,6 +85,7 @@ void rekey_file(const std::filesystem::path& path, const std::filesystem::path& 
         source->verify_unchanged();
         // Windows 源句柄禁止删除共享，必须先关闭；替换事务在提交前再次核对快照。
         source.reset();
+        progress::report(progress::Stage::commit);
         output->commit();
     } catch (const crypto::AuthenticationError&) {
         throw OperationError(ErrorCode::authentication_failed, "认证失败，旧密码错误或文件已损坏");
@@ -121,6 +123,7 @@ void verify_file(const std::filesystem::path& path, std::span<const std::uint8_t
         input.seekg(0);
         if (!input) throw OperationError(ErrorCode::io_error, "无法定位输入文件");
         verify(input, password, limits, decompression_limits, directory_limits);
+        progress::check();
     } catch (const crypto::AuthenticationError&) {
         throw OperationError(ErrorCode::authentication_failed, "认证失败，密码错误或文件已损坏");
     } catch (const FormatError& error) {
@@ -196,19 +199,20 @@ std::filesystem::path decrypt_file(const std::filesystem::path& path, const std:
     const compression::DecompressionLimits& decompression_limits, bool restore_extension,
     const directory::Limits& directory_limits) {
     compression::validate_limits(decompression_limits);
-    if (!std::filesystem::is_regular_file(path)) {
-        throw std::invalid_argument("Decryption input must be a regular file");
-    }
+    std::error_code error;
+    const bool regular = std::filesystem::is_regular_file(path, error);
+    if (error) throw OperationError(ErrorCode::io_error, "无法读取解密输入文件信息");
+    if (!regular) throw OperationError(ErrorCode::invalid_argument, "解密输入必须是普通加密文件");
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        throw std::runtime_error("Cannot open input file");
+        throw OperationError(ErrorCode::io_error, "无法打开输入文件");
     }
     std::array<std::byte, format::identification_size> prefix{};
     io::read_exact(input, prefix);
     const auto decrypt = operations_for_version(format::detect_version(prefix), &VersionOperations::decrypt);
     input.seekg(0);
     if (!input) {
-        throw std::runtime_error("Cannot seek input file");
+        throw OperationError(ErrorCode::io_error, "无法定位输入文件");
     }
     return decrypt(input, output, password, limits, decompression_limits, restore_extension, directory_limits);
 }

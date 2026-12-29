@@ -1,3 +1,4 @@
+#include <filecrypt/progress.hpp>
 #include "directory.hpp"
 #include <filecrypt/error.hpp>
 #include <filecrypt/io/directory.hpp>
@@ -25,7 +26,7 @@ std::uint64_t encoded_entry_size(std::string_view name) {
 void read_exact(io::OutputTransaction& input, std::span<std::byte> bytes) {
     while (!bytes.empty()) {
         const auto size = input.read(bytes);
-        if (!size) throw std::invalid_argument("Truncated directory archive");
+        if (!size) throw std::invalid_argument("目录归档被截断");
         bytes = bytes.subspan(size);
     }
 }
@@ -41,21 +42,22 @@ DirectoryScan scan_directory(const std::filesystem::path& input, const std::file
     auto parent = std::filesystem::weakly_canonical(std::filesystem::absolute(output).parent_path());
     while (!parent.empty()) {
         if (std::filesystem::exists(parent) && std::filesystem::equivalent(parent, root))
-            throw std::invalid_argument("Encrypted output must be outside the source directory");
+            throw std::invalid_argument("加密输出必须位于源目录之外");
         const auto next = parent.parent_path();
         if (next == parent) break;
         parent = next;
     }
+    progress::report(progress::Stage::scan);
     DirectoryScan scan;
     const auto snapshot = io::inspect_source(root);
-    if (!snapshot.directory) throw std::invalid_argument("Expected source directory");
+    if (!snapshot.directory) throw std::invalid_argument("输入必须为目录");
     auto root_name = utf8_name(root);
     if (root_name.empty()) root_name = "root";
     format::validate_entry_name(root_name);
     auto index_size = encoded_entry_size(root_name);
     if (!limits.max_entries || root_name.size() > limits.max_name_bytes ||
         index_size > limits.max_index_bytes || index_size > limits.max_output_bytes)
-        throw std::length_error("Directory Root exceeds runtime policy");
+        throw std::length_error("根目录超出资源上限");
     scan.entries.push_back({0, 0xFFFFFFFF, format::EntryType::directory, 0, 0, root_name});
     scan.paths.push_back(root);
     scan.snapshots.push_back(snapshot);
@@ -64,29 +66,31 @@ DirectoryScan scan_directory(const std::filesystem::path& input, const std::file
     // 编码器会精确核对 LEB128 大小；扫描过程中也限制增长，避免先无界收集。
     // 遍历期间向末尾追加子节点；扫描生成的连续 ID 与三个并行数组下标一致。
     for (std::size_t i = 0; i < scan.entries.size(); ++i) {
+        progress::check();
         if (scan.entries[i].type != format::EntryType::directory) continue;
         const auto path = scan.paths[i];
-        if (io::inspect_source(path) != scan.snapshots[i]) throw std::runtime_error("Source directory changed during scan");
+        if (io::inspect_source(path) != scan.snapshots[i]) throw OperationError(ErrorCode::io_error, "扫描期间源目录发生变化");
         std::vector<std::filesystem::path> children;
         for (const auto& child : std::filesystem::directory_iterator(path)) {
+            progress::check();
             if (children.size() >= limits.max_entries - std::min<std::size_t>(scan.entries.size(), limits.max_entries))
-                throw std::length_error("Directory Entry count exceeds policy");
+                throw std::length_error("目录条目数量超过上限");
             children.push_back(child.path());
         }
         std::ranges::sort(children, {}, [](const auto& path) { return utf8_name(path); });
         for (const auto& child : children) {
             if (depths[i] >= limits.max_depth || scan.entries.size() >= limits.max_entries || scan.entries.size() >= 0xFFFFFFFF)
-                throw std::length_error("Directory count or depth exceeds policy");
+                throw std::length_error("目录条目数或深度超过上限");
             auto name = utf8_name(child);
             format::validate_entry_name(name);
             const auto entry_size = encoded_entry_size(name);
             if (name.size() > limits.max_name_bytes || index_size > limits.max_index_bytes ||
-                entry_size > limits.max_index_bytes - index_size) throw std::length_error("Directory Index or Name exceeds policy");
+                entry_size > limits.max_index_bytes - index_size) throw std::length_error("目录索引或名称长度超过上限");
             index_size += entry_size;
             const auto info = io::inspect_source(child);
             if (index_size > limits.max_output_bytes || offset > limits.max_output_bytes - index_size ||
                 (!info.directory && info.size > limits.max_output_bytes - index_size - offset))
-                throw std::length_error("Directory data exceeds policy");
+                throw std::length_error("目录数据超过归档上限");
             scan.entries.push_back({static_cast<std::uint32_t>(scan.entries.size()), scan.entries[i].id,
                 info.directory ? format::EntryType::directory : format::EntryType::file, info.directory ? 0 : offset,
                 info.directory ? 0 : info.size, std::move(name)});
@@ -101,7 +105,7 @@ DirectoryScan scan_directory(const std::filesystem::path& input, const std::file
         reinterpret_cast<const std::uint8_t*>(index.data()) + index.size());
     std::fill(index.begin(), index.end(), std::byte{0});
     if (scan.index.size() > limits.max_output_bytes || offset > limits.max_output_bytes - scan.index.size())
-        throw std::length_error("Directory archive exceeds output policy");
+        throw std::length_error("目录归档超过输出上限");
     scan.payload_size = scan.index.size() + offset;
     verify_scan(scan);
     return scan;
@@ -117,15 +121,16 @@ void verify_scan(const DirectoryScan& scan) {
         ++counts[entry.parent_id];
     }
     for (std::size_t i = 0; i < scan.paths.size(); ++i) {
-        if (io::inspect_source(scan.paths[i]) != scan.snapshots[i]) throw std::runtime_error("Source tree changed during encryption");
+        progress::check();
+        if (io::inspect_source(scan.paths[i]) != scan.snapshots[i]) throw OperationError(ErrorCode::io_error, "加密期间源目录发生变化");
         if (scan.entries[i].type == format::EntryType::directory) {
             std::size_t count{};
             for (const auto& child : std::filesystem::directory_iterator(scan.paths[i])) {
                 const auto name = utf8_name(child.path());
                 if (!children.contains({scan.entries[i].id, name}) || ++count > counts[i])
-                    throw std::runtime_error("Source directory contents changed during encryption");
+                    throw OperationError(ErrorCode::io_error, "加密期间源目录内容发生变化");
             }
-            if (count != counts[i]) throw std::runtime_error("Source directory contents changed during encryption");
+            if (count != counts[i]) throw OperationError(ErrorCode::io_error, "加密期间源目录内容发生变化");
         }
     }
 }
@@ -140,13 +145,14 @@ std::size_t DirectoryReader::read(std::span<std::byte> bytes) {
         return count;
     }
     while (entry_ < scan_.entries.size()) {
+        progress::check();
         const auto& entry = scan_.entries[entry_];
         if (entry.type != format::EntryType::file) { ++entry_; continue; }
         if (!file_) {
             // 重新核对祖先目录，避免可观察的链接替换。
             auto parent = entry.parent_id;
             while (parent != 0xFFFFFFFF) {
-                if (io::inspect_source(scan_.paths[parent]) != scan_.snapshots[parent]) throw std::runtime_error("Source ancestor changed");
+                if (io::inspect_source(scan_.paths[parent]) != scan_.snapshots[parent]) throw OperationError(ErrorCode::io_error, "源文件上级目录发生变化");
                 parent = scan_.entries[parent].parent_id;
             }
             file_ = std::make_unique<io::SourceFile>(scan_.paths[entry_], scan_.snapshots[entry_]);
@@ -154,13 +160,13 @@ std::size_t DirectoryReader::read(std::span<std::byte> bytes) {
         }
         if (remaining_) {
             const auto count = file_->read(bytes.first(static_cast<std::size_t>(std::min<std::uint64_t>(remaining_, bytes.size()))));
-            if (!count) throw std::runtime_error("Source file shortened during encryption");
+            if (!count) throw OperationError(ErrorCode::io_error, "加密期间源文件缩短");
             remaining_ -= count;
             return count;
         }
         // 读够扫描长度后再探测一个字节，防止文件增长被静默忽略。
         std::byte extra{};
-        if (file_->read({&extra, 1}) != 0) throw std::runtime_error("Source file grew during encryption");
+        if (file_->read({&extra, 1}) != 0) throw OperationError(ErrorCode::io_error, "加密期间源文件增长");
         file_->verify_unchanged();
         file_.reset(); ++entry_;
     }
@@ -172,7 +178,7 @@ std::vector<format::DirectoryEntry> validate_directory_payload(io::OutputTransac
     std::uint64_t index_length, const directory::Limits& limits) {
     const auto length = payload.size();
     if (length > limits.max_output_bytes || index_length > limits.max_index_bytes ||
-        index_length > std::numeric_limits<std::size_t>::max()) throw std::length_error("Directory payload or Index exceeds policy");
+        index_length > std::numeric_limits<std::size_t>::max()) throw std::length_error("目录载荷或索引超过上限");
     if (index_length == 0 || index_length > length) throw FormatError("目录索引为空或超出载荷范围");
     crypto::SecureBytes index(static_cast<std::size_t>(index_length));
     payload.seek(0);
@@ -220,6 +226,7 @@ void restore_directory(io::OutputTransaction& payload, std::uint64_t index_lengt
         payload.seek(index_length + entry.data_offset);
         auto remaining = entry.data_length;
         while (remaining) {
+            progress::check();
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
             auto part = std::as_writable_bytes(std::span(buffer)).first(count);
             read_exact(payload, part); file.write(part); remaining -= count;
@@ -227,6 +234,7 @@ void restore_directory(io::OutputTransaction& payload, std::uint64_t index_lengt
         file.commit();
     }
     // 单文件提交只发生在私有暂存树中，最终目录仍由此处一次性发布。
+    progress::report(progress::Stage::commit);
     tree.commit();
 }
 }

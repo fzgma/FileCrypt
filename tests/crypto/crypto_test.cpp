@@ -82,7 +82,7 @@ void budget_tests(Algorithm algorithm) {
     budget.consume(0);
     try { budget.consume(1); throw std::runtime_error("Missing size error"); }
     catch(const std::length_error& e) {
-        check(std::string(e.what()) == "File too large for selected AEAD", "Size error text");
+        check(std::string(e.what()) == "文件超过所选算法的单消息上限", "Size error text");
     }
     check(budget.used() == limit, "Failed size check changed counter");
     MessageBudget overflow(algorithm);
