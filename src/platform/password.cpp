@@ -12,6 +12,8 @@
     #endif
     #include <windows.h>
 #else
+    #include <cerrno>
+    #include <poll.h>
     #include <termios.h>
     #include <unistd.h>
 #endif
@@ -28,6 +30,7 @@ struct EchoGuard {
     termios original{};
 #endif
     bool terminal{false};
+    bool show_mask{false};
     /// 检测真实终端并暂时关闭密码回显。
     EchoGuard() {
 #ifdef _WIN32
@@ -35,6 +38,8 @@ struct EchoGuard {
         if (terminal && !SetConsoleMode(input, original & ~ENABLE_ECHO_INPUT)) {
             throw std::runtime_error("无法关闭密码回显");
         }
+        DWORD output_mode{};
+        show_mask = terminal && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &output_mode);
 #else
         terminal = isatty(STDIN_FILENO) != 0;
         if (terminal) {
@@ -42,12 +47,21 @@ struct EchoGuard {
                 throw std::runtime_error("无法读取终端模式");
             }
             auto mode = original;
-            mode.c_lflag &= static_cast<tcflag_t>(~ECHO);
+            mode.c_lflag &= static_cast<tcflag_t>(~(ECHO | ECHONL | ICANON));
+            mode.c_cc[VMIN] = 1;
+            mode.c_cc[VTIME] = 0;
             if (tcsetattr(STDIN_FILENO, TCSANOW, &mode) != 0) {
                 throw std::runtime_error("无法关闭密码回显");
             }
+            show_mask = isatty(STDERR_FILENO) != 0;
         }
 #endif
+    }
+    void mask() const {
+        if (show_mask) std::cerr << '*';
+    }
+    void erase_mask() const {
+        if (show_mask) std::cerr << "\b \b";
     }
     /// 在正常结束或异常时恢复原始终端模式。
     ~EchoGuard() {
@@ -61,9 +75,52 @@ struct EchoGuard {
         }
     }
 };
+
+#ifndef _WIN32
+Botan::secure_vector<std::uint8_t> read_terminal_password(const EchoGuard& guard) {
+    Botan::secure_vector<std::uint8_t> password;
+    const auto continuation = [](std::uint8_t c) { return (c & 0xc0) == 0x80; };
+    const auto erase = [&] {
+        if (password.empty()) return;
+        while (!password.empty() && continuation(password.back())) password.pop_back();
+        if (!password.empty()) password.pop_back();
+        guard.erase_mask();
+    };
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+    while (true) {
+        progress::check();
+        const auto ready = poll(&input, 1, 50);
+        if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
+        if (ready < 0 || !(input.revents & POLLIN)) throw std::runtime_error("密码输入提前结束");
+        std::uint8_t c{};
+        const auto count = read(STDIN_FILENO, &c, 1);
+        if (count < 0 && errno == EINTR) continue;
+        if (count != 1) throw std::runtime_error("密码输入提前结束");
+        const auto matches = [&](int index) {
+            return c != _POSIX_VDISABLE && c == guard.original.c_cc[index];
+        };
+        if (c == '\n' || c == '\r') break;
+        if (matches(VEOF)) {
+            if (password.empty()) throw std::runtime_error("密码输入提前结束");
+            break;
+        }
+        if (c == '\b' || c == 0x7f || matches(VERASE)) {
+            erase();
+        } else if (matches(VKILL)) {
+            while (!password.empty()) erase();
+        } else {
+            if (password.size() == password_limit) throw std::length_error("密码长度超出上限");
+            if (!continuation(c)) guard.mask();
+            password.push_back(c);
+        }
+    }
+    progress::check();
+    return password;
+}
+#endif
 }
 
-/// 读取终端或管道中的一行密码，终端隐藏输入且不修改密码内容。
+/// 终端用星号代替密码字符，管道输入按原始字节读取。
 Botan::secure_vector<std::uint8_t> read_password(std::string_view prompt) {
     progress::check();
     EchoGuard guard;
@@ -99,8 +156,13 @@ Botan::secure_vector<std::uint8_t> read_password(std::string_view prompt) {
                         IS_HIGH_SURROGATE(wide[wide.size() - 2]);
                     wide.pop_back();
                     if (pair) wide.pop_back();
+                    guard.erase_mask();
                 } else {
                     if (wide.size() == password_limit) throw std::length_error("密码长度超出上限");
+                    // UTF-16 代理对共用一个星号。
+                    if (!(IS_LOW_SURROGATE(c) && !wide.empty() && IS_HIGH_SURROGATE(wide.back()))) {
+                        guard.mask();
+                    }
                     wide.push_back(c);
                 }
             }
@@ -121,6 +183,8 @@ Botan::secure_vector<std::uint8_t> read_password(std::string_view prompt) {
         }
         return password;
     }
+#else
+    if (guard.terminal) return read_terminal_password(guard);
 #endif
     Botan::secure_vector<std::uint8_t> password;
     bool received = false;

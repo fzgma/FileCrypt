@@ -5,6 +5,7 @@
     #define NOMINMAX
 #endif
 #include <windows.h>
+#include <algorithm>
 #include <iostream>
 #include <filesystem>
 #include <fstream>
@@ -63,27 +64,41 @@ void verify_interrupt(const std::wstring& executable, bool during_password) {
             nullptr, root.c_str(), &startup, &process))
         throw std::runtime_error("Cannot start interrupt test");
     CloseHandle(process.hThread);
-    bool sent = false, typed = false;
+    const auto type = [&](const std::wstring& text) {
+        for (auto c : text) {
+            INPUT_RECORD key{};
+            key.EventType = KEY_EVENT;
+            key.Event.KeyEvent.bKeyDown = TRUE;
+            key.Event.KeyEvent.wRepeatCount = 1;
+            key.Event.KeyEvent.wVirtualKeyCode = c == L'\r' ? VK_RETURN : VkKeyScanW(c) & 255;
+            key.Event.KeyEvent.uChar.UnicodeChar = c;
+            if (!WriteConsoleInputW(input, &key, 1, &count) || count != 1) return false;
+        }
+        return true;
+    };
+    bool sent = false, typed = false, erased = false;
     for (int attempt = 0; attempt < 1000 && WaitForSingleObject(process.hProcess, 5) == WAIT_TIMEOUT; ++attempt) {
         DWORD mode{};
         if (!typed && GetConsoleMode(input, &mode) && !(mode & ENABLE_ECHO_INPUT)) {
-            if (!during_password) {
-                for (auto c : std::wstring(L"test\rtest\r")) {
-                    INPUT_RECORD key{};
-                    key.EventType = KEY_EVENT;
-                    key.Event.KeyEvent.bKeyDown = TRUE;
-                    key.Event.KeyEvent.wRepeatCount = 1;
-                    key.Event.KeyEvent.wVirtualKeyCode = c == L'\r' ? VK_RETURN : VkKeyScanW(c) & 255;
-                    key.Event.KeyEvent.uChar.UnicodeChar = c;
-                    WriteConsoleInputW(input, &key, 1, &count);
-                }
-            }
+            // 空行退格无效。中文、ASCII 和 UTF-16 代理对应各占一个星号。
+            if (!type(during_password ? L"\b测Q🔑" : L"测Q🔑\b \r测Q \r")) break;
             typed = true;
         }
         if (!typed) continue;
         std::wstring capture(4096, L' ');
         if (!ReadConsoleOutputCharacterW(output, capture.data(), 4096, {0, 0}, &count)) break;
-        if (capture.find(during_password ? L"密码" : L"派生密钥") == std::wstring::npos) continue;
+        if (capture.find_first_of(L"测Q🔑") != std::wstring::npos) break;
+        if (during_password) {
+            const auto stars = std::count(capture.begin(), capture.end(), L'*');
+            if (capture.find(L"密码") == std::wstring::npos) continue;
+            if (!erased) {
+                if (stars != 3 || capture.find(L"***") == std::wstring::npos) continue;
+                if (!type(L"\b")) break;
+                erased = true;
+                continue;
+            }
+            if (stars != 2 || capture.find(L"** ") == std::wstring::npos) continue;
+        } else if (capture.find(L"派生密钥") == std::wstring::npos) continue;
         if (GetConsoleProcessList(pids, 3) == 2) sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
         break;
     }
