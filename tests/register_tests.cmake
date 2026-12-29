@@ -28,6 +28,10 @@ add_test(NAME cli_file_crypt COMMAND "${CMAKE_COMMAND}"
     "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-crypt-test"
     -P "${FILECRYPT_TEST_SOURCE_DIR}/cli/crypt_test.cmake")
 set_tests_properties(cli_file_crypt PROPERTIES LABELS "integration;smoke")
+add_test(NAME cli_v1_compat COMMAND "${CMAKE_COMMAND}"
+    "-DFILECRYPT=${filecrypt_command}" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-v1-compat"
+    -P "${FILECRYPT_TEST_SOURCE_DIR}/cli/v1_compat.cmake")
+set_tests_properties(cli_v1_compat PROPERTIES LABELS "integration;v1")
 add_test(NAME cli_directory_crypt COMMAND "${CMAKE_COMMAND}"
     "-DFILECRYPT=${filecrypt_command}" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-directory-test"
     "-DCLEANUP_TOOL=${directory_crypt_test_command}"

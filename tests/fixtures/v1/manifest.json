@@ -1,0 +1,142 @@
+{
+  "version": "v1.1.2",
+  "commit": "2af63b4250e6d392961e95d932710a4dea776cd0",
+  "platform": "Windows x64 UCRT64 Release, GCC 16.2.0, Botan 3.14.1, Zstandard 1.6.0",
+  "exe_sha256": "e25785ebf5f4de8aa718e9aa87c206ffb897390671f9c8e6e65a192d549a691e",
+  "cases": [
+    {
+      "name": "file-aes-raw",
+      "command": "filecrypt encrypt file-aes-raw.txt v1/file-aes-raw.fcry -a aes memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "259630dd39ca516457709c4cfda6777ce53322c33d2d4468e5bd2e076848fc40",
+      "algorithm": "AES-256-GCM",
+      "compressed": false,
+      "directory": false,
+      "paths": {
+        ".": "54acfbfedc4d8da40f76f275e1a98f10af8ef1fb9fb39e5a67a00aabcbe6597c"
+      }
+    },
+    {
+      "name": "dir-aes-raw",
+      "command": "filecrypt encrypt dir-aes-raw v1/dir-aes-raw.fcry -a aes memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "8f3a3b200b541c6a60508b64cb904f1319ee1a5da9e4bf19233c658484b1c786",
+      "algorithm": "AES-256-GCM",
+      "compressed": false,
+      "directory": true,
+      "paths": {
+        "readme.txt": "75f498a0c17d8e63f4f002e0d09eee566dd2e6603d7dd1f7db35e83f8bf1967d",
+        "数据 🔐": null,
+        "数据 🔐/内容.bin": "2ac6d9e2b50bdd65511fb4dc0f24b7f6a0c1b2e92d1cf6901df565802e380234",
+        "数据 🔐/空目录": null,
+        "空.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "file-aes-zstd",
+      "command": "filecrypt encrypt file-aes-zstd.txt v1/file-aes-zstd.fcry -a aes -z memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "33a6330487549104669b9c65fda8a364b87b8642b2b6378830aa6362bafeba39",
+      "algorithm": "AES-256-GCM",
+      "compressed": true,
+      "directory": false,
+      "paths": {
+        ".": "5f1bf999bcba5e05d4c34a13710d2e4bff005877874dcce49ac87af61076231e"
+      }
+    },
+    {
+      "name": "dir-aes-zstd",
+      "command": "filecrypt encrypt dir-aes-zstd v1/dir-aes-zstd.fcry -a aes -z memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "704da0cd978c016ede5cccdb9e8dc5dcd2c39f34b0b050c28056b285242e99ca",
+      "algorithm": "AES-256-GCM",
+      "compressed": true,
+      "directory": true,
+      "paths": {
+        "readme.txt": "75f498a0c17d8e63f4f002e0d09eee566dd2e6603d7dd1f7db35e83f8bf1967d",
+        "数据 🔐": null,
+        "数据 🔐/内容.bin": "7daca2095d0438260fa849183dfc67faa459fdf4936e1bc91eec6b281b27e4c2",
+        "数据 🔐/空目录": null,
+        "空.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "file-xchacha-raw",
+      "command": "filecrypt encrypt file-xchacha-raw.txt v1/file-xchacha-raw.fcry -a xchacha memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "0f769011b039ccc02bea8961052822524ea7461ca2a0278534df3c6a939c7ede",
+      "algorithm": "XChaCha20-Poly1305",
+      "compressed": false,
+      "directory": false,
+      "paths": {
+        ".": "54acfbfedc4d8da40f76f275e1a98f10af8ef1fb9fb39e5a67a00aabcbe6597c"
+      }
+    },
+    {
+      "name": "dir-xchacha-raw",
+      "command": "filecrypt encrypt dir-xchacha-raw v1/dir-xchacha-raw.fcry -a xchacha memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "80acd2d43975d3e80424261b296a57d5098ea1f32debba056550956ce8b5f580",
+      "algorithm": "XChaCha20-Poly1305",
+      "compressed": false,
+      "directory": true,
+      "paths": {
+        "readme.txt": "75f498a0c17d8e63f4f002e0d09eee566dd2e6603d7dd1f7db35e83f8bf1967d",
+        "数据 🔐": null,
+        "数据 🔐/内容.bin": "2ac6d9e2b50bdd65511fb4dc0f24b7f6a0c1b2e92d1cf6901df565802e380234",
+        "数据 🔐/空目录": null,
+        "空.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "file-xchacha-zstd",
+      "command": "filecrypt encrypt file-xchacha-zstd.txt v1/file-xchacha-zstd.fcry -a xchacha -z memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "29a68d7cf82d656c5eeb677fd2ae20fdb7ea504158069467fe9bd245fa89768f",
+      "algorithm": "XChaCha20-Poly1305",
+      "compressed": true,
+      "directory": false,
+      "paths": {
+        ".": "2deb0bd2129a9d3aed91e3cff58b3993752be549642890a3e853ec1065f9b617"
+      }
+    },
+    {
+      "name": "dir-xchacha-zstd",
+      "command": "filecrypt encrypt dir-xchacha-zstd v1/dir-xchacha-zstd.fcry -a xchacha -z memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "20e585bce5aeb9f09f9490207465737420",
+      "sha256": "cf190aaa71828d99f75a936a06d8ca57a1ea7c3fc54ce707029e455e27f8aca1",
+      "algorithm": "XChaCha20-Poly1305",
+      "compressed": true,
+      "directory": true,
+      "paths": {
+        "readme.txt": "75f498a0c17d8e63f4f002e0d09eee566dd2e6603d7dd1f7db35e83f8bf1967d",
+        "数据 🔐": null,
+        "数据 🔐/内容.bin": "7daca2095d0438260fa849183dfc67faa459fdf4936e1bc91eec6b281b27e4c2",
+        "数据 🔐/空目录": null,
+        "空.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "empty-file-aes-raw",
+      "command": "filecrypt encrypt empty-file-aes-raw.txt v1/empty-file-aes-raw.fcry -a aes",
+      "password_utf8_hex": "2020",
+      "sha256": "49d3b0a401a198485a85f18b5023d8fa6db75d9d801968063b16f1caef9fc573",
+      "algorithm": "AES-256-GCM",
+      "compressed": false,
+      "directory": false,
+      "paths": {
+        ".": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "empty-dir-xchacha-zstd",
+      "command": "filecrypt encrypt empty-dir-xchacha-zstd v1/empty-dir-xchacha-zstd.fcry -a xchacha -z memory-kib 8192 iterations 1 parallelism 1",
+      "password_utf8_hex": "2020",
+      "sha256": "74884a9bdcbe60d882fc5555b60990c9a22898107be2638bb0cb07ab8a58c5c1",
+      "algorithm": "XChaCha20-Poly1305",
+      "compressed": true,
+      "directory": true,
+      "paths": {}
+    }
+  ]
+}
