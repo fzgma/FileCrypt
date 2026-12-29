@@ -16,6 +16,9 @@ file(WRITE "${TEST_DIR}/decrypt-password.txt" "directory password\n")
 file(WRITE "${TEST_DIR}/wrong-password.txt" "wrong\n")
 
 function(run password expected)
+    if(NOT USE_V2 AND password STREQUAL "encrypt")
+        list(APPEND ARGN --v1)
+    endif()
     execute_process(COMMAND "${FILECRYPT}" ${ARGN}
         WORKING_DIRECTORY "${TEST_DIR}" INPUT_FILE "${TEST_DIR}/${password}-password.txt"
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error ENCODING UTF-8)
@@ -44,7 +47,12 @@ foreach(algorithm IN ITEMS aes xchacha)
         run(encrypt TRUE -e source "${algorithm}-${compressed}" -a "${algorithm}" "${compressed}"
             memory-kib 8192 iterations 1 parallelism 1)
         run(decrypt TRUE -i "${encrypted}")
-        if(NOT last_output MATCHES "目录：是" OR NOT last_output MATCHES "文件类型：N/A")
+        if(USE_V2)
+            if(NOT last_output MATCHES "格式版本：2" OR NOT last_output MATCHES "目录：未知" OR
+               NOT last_output MATCHES "文件类型：未知")
+                message(FATAL_ERROR "v2 公开信息不正确：${last_output}")
+            endif()
+        elseif(NOT last_output MATCHES "目录：是" OR NOT last_output MATCHES "文件类型：N/A")
             message(FATAL_ERROR "目录信息不正确：${last_output}")
         endif()
         run(decrypt TRUE verify "${encrypted}")

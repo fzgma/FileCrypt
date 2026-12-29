@@ -28,7 +28,7 @@ function(run_verify password_file expected expected_text)
 endfunction()
 
 set(verify_input "${TEST_DIR}/验证 密文 🔐.fcry")
-run_success(encrypt-password.txt encrypt "${source}" "${verify_input}" compress
+run_success(encrypt-password.txt encrypt "${source}" "${verify_input}" --v1 compress
     memory-kib 8192 iterations 1 parallelism 1)
 file(SHA256 "${verify_input}" verify_before)
 file(GLOB verify_tree_before "${TEST_DIR}/*" "${TEST_DIR}/.*")

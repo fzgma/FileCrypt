@@ -71,6 +71,7 @@ void file_tests(const std::filesystem::path& directory) {
     auto wrong_password = password;
     wrong_password[0] ^= 1;
     app::EncryptOptions options;
+    options.version = 1;
     options.kdf = {8192, 1, 1};
     options.limits = {16384, 4, 4};
     for (const auto algorithm : {crypto::Algorithm::aes256_gcm, crypto::Algorithm::xchacha20_poly1305}) {
@@ -194,6 +195,7 @@ void compressed_file_tests(const std::filesystem::path& directory) {
     const crypto::SecureBytes password{'p', 0, ' '};
     const crypto::SecureBytes wrong_password{'x'};
     app::EncryptOptions options;
+    options.version = 1;
     options.compressed = true;
     options.kdf = {8192, 1, 1};
     options.limits = {16384, 4, 4};
@@ -323,6 +325,7 @@ void file_type_tests(const std::filesystem::path& directory) {
         "tar.gz", "tar.bz2", "tar.xz", "tar.zst"};
     const crypto::SecureBytes password{'t', 'e', 's', 't'};
     app::EncryptOptions options;
+    options.version = 1;
     options.kdf = {8192, 1, 1};
     const auto encrypted = directory / "typed.fcry";
     const auto output = directory / "typed-restored";

@@ -15,28 +15,32 @@ inline void print_help(std::string_view topic = {}) {
 
   encrypt   -e  <输入> <输出> [选项]       加密文件或目录
   decrypt   -d  <输入> <输出> [资源上限]   解密
-  info      -i  <文件>                    查看文件信息
+  info      -i  <文件> [--unlock] [--json] 查看文件信息
+  list      -l  <文件> [--json]           显示 v2 目录清单
   verify    -v  <文件> [资源上限]          验证完整性
-  rekey     -r  <输入> <输出> [资源上限]   更换密码并另存
-  rekey     -r  <输入> --replace [资源上限] 更换密码并替换原文件
+  rekey     -r  <输入> <输出> [--full]     更换密码并另存
+  rekey     -r  <输入> --replace [--full]  更换密码并替换原文件
   password  -g  [选项]                    生成密码
   sample        <输出> [选项]             生成格式示例
   help          [命令|limits]             查看详细帮助
   -h                                     查看总览
 
 详细帮助：filecrypt help <完整命令名>
+加密默认使用 v2，指定 --v1 时创建 v1。解密自动识别格式。
 处理时按 Ctrl+C 请求取消，--no-progress 可关闭终端进度。
 资源上限：filecrypt help limits
 )"sv},
         {"encrypt", R"(用法：filecrypt encrypt|-e <输入> <输出> [选项]
 
   algorithm, -a aes|xchacha   加密算法，默认 aes
+  --v1                       显式创建旧版 v1 容器
+  --v2                       创建 v2 容器（默认）
   --no-progress              关闭终端进度，仍可按 Ctrl+C 取消
   compress, -z               启用 Zstandard 压缩
   no-compress                不压缩（默认）
   memory-kib N               Argon2id 内存，默认 65536 KiB
   iterations N               Argon2id 迭代次数，默认 3
-  parallelism N              Argon2id 并行度，默认 1
+  parallelism N              Argon2id 并行度，v1 默认 1，v2 默认 5
 
 支持普通文件和目录；输入、输出路径必须位于选项之前。
 输出无后缀时补 .fcry，已有后缀原样保留；拒绝覆盖已有输出。
@@ -48,17 +52,23 @@ inline void print_help(std::string_view topic = {}) {
         {"decrypt", R"(用法：filecrypt decrypt|-d <输入> <输出> [资源上限]
 
 支持普通文件和目录；输入、输出路径必须位于选项之前。
-输入无后缀时补 .fcry；输出无后缀时恢复记录的扩展名（含 tar.gz），Unknown 不补。
+输入无后缀时补 .fcry；v2 使用指定输出路径。v1 输出无后缀时恢复记录的扩展名（含 tar.gz），Unknown 不补。
 目录恢复目标就是根目录；拒绝覆盖已有输出。
-自动读取算法和压缩布局，不接受算法或压缩选项。
+自动识别版本、算法和压缩布局，不需要指定 --v1 或 --v2。
 密码从隐藏终端或标准输入读取一次。
 资源上限：支持 KDF、解压和目录上限，详见 filecrypt help limits。
 )"sv},
-        {"info", R"(用法：filecrypt info|-i <文件>
+        {"info", R"(用法：filecrypt info|-i <文件> [--unlock] [--json]
 
 查看格式、算法、压缩、文件类型及 KDF 等公开信息。
-不读取密码，也不验证认证；文件路径按原样使用。
-v2 仅检查公共头、读取 KDF 参数及核对公开长度边界，不读取 Manifest 或验证 Data；类型需解锁后才能获知。
+默认不读取密码，文件路径按原样使用。
+v2 默认仅检查公共头、读取 KDF 参数及核对公开长度边界，不读取 Manifest 或验证 Data；类型需解锁后才能获知。
+--unlock 读取密码并认证 v2 公共头与清单。--json 只输出一份 JSON。
+)"sv},
+        {"list", R"(用法：filecrypt list|-l <文件> [--json] [资源上限]
+
+读取密码并显示 v2 目录树。输入无后缀时补 .fcry。
+仅认证公共头和清单，不验证 Data。完整验证请使用 verify。
 )"sv},
         {"verify", R"(用法：filecrypt verify|-v <文件> [资源上限]
 
@@ -67,13 +77,15 @@ v2 仅检查公共头、读取 KDF 参数及核对公开长度边界，不读取
 压缩或目录验证需要临时空间。
 资源上限：支持 KDF、解压和目录上限，详见 filecrypt help limits。
 )"sv},
-        {"rekey", R"(用法：filecrypt rekey|-r <输入> <输出> [资源上限]
-      filecrypt rekey|-r <输入> --replace [资源上限]
+        {"rekey", R"(用法：filecrypt rekey|-r <输入> <输出> [--full] [资源上限]
+      filecrypt rekey|-r <输入> --replace [--full] [资源上限]
 
 默认另存，拒绝覆盖已有输出；--replace 替换原文件，不接受输出路径。
 输入和输出无后缀时补 .fcry，已有后缀原样保留。
 依次读取旧密码、新密码、确认新密码；支持隐藏终端或标准输入。
 保留算法、压缩和 KDF 参数，验证成功后才发布结果。
+v2 默认快速换密，仅验证并更新密钥包装，旧头和旧密码仍能解锁当前数据。
+--full 轮换 v2 数据密钥并完整验证源和输出。v1 始终完整换密。
 历史副本仍可使用旧密码打开。
 资源上限：支持 KDF、解压和目录上限，详见 filecrypt help limits。
 )"sv},

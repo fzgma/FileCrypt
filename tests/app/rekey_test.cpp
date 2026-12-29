@@ -168,6 +168,7 @@ void roundtrip_tests(const std::filesystem::path& directory) {
         for (const bool compressed : {false, true}) {
             for (const bool is_directory : {false, true}) {
                 app::EncryptOptions options;
+                options.version = 1;
                 options.algorithm = algorithm;
                 options.compressed = compressed;
                 options.kdf = {8192, 1, 1};
@@ -210,6 +211,7 @@ void roundtrip_tests(const std::filesystem::path& directory) {
             const auto output = directory / (std::to_string(id++) + ".fcry");
             write(source / "boundary", crypto::Bytes(size, 42));
             app::EncryptOptions options;
+            options.version = 1;
             options.algorithm = algorithm;
             options.kdf = {8192, 1, 1};
             app::encrypt_file(source / "boundary", input, old_password, options);

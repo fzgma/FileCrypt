@@ -42,7 +42,7 @@ struct SampleOptions {
 };
 
 struct EncryptOptions {
-    std::uint16_t version{1};
+    std::uint16_t version{2};
     crypto::Algorithm algorithm{crypto::Algorithm::aes256_gcm};
     bool compressed{false};
     // 可调整的运行参数，不是协议常数；正式默认值仍待跨平台测量。

@@ -15,7 +15,10 @@ struct FileOptions {
     compression::DecompressionLimits decompression_limits{};
     directory::Limits directory_limits{};
     bool replace{false};
+    bool full{false};
+    bool v2{true};
     bool no_progress{false};
+    bool custom_kdf{false};
 };
 
 FileOptions parse_file_options(CommandKind command, int argc, char** argv, int first_option);

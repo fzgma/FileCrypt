@@ -57,6 +57,37 @@ endfunction()
 
 set(source "${TEST_DIR}/原始 文件 🔑.bin")
 set(restored "${TEST_DIR}/恢复 文件 🔓.bin")
+# 默认创建 v2，解密和验证通过前缀选择版本，输出不自动补扩展名。
+foreach(mode IN ITEMS default custom)
+    set(v2_input "${TEST_DIR}/v2-${mode}.fcry")
+    set(v2_output "${TEST_DIR}/v2-output-${mode}")
+    if(mode STREQUAL "default")
+        run_success(encrypt-password.txt encrypt "${source}" "${v2_input}")
+        set(expected "464352590200000001")
+    else()
+        run_success(encrypt-password.txt encrypt "${source}" "${v2_input}" -z iterations 1 --v2 -a xchacha)
+        set(expected "464352590200030002")
+        file(SIZE "${v2_input}" size)
+        math(EXPR offset "${size} - 12")
+        file(READ "${v2_input}" footer OFFSET ${offset} HEX)
+        if(NOT footer STREQUAL "000001000100000005000000")
+            message(FATAL_ERROR "v2 Footer 参数错误：${footer}")
+        endif()
+    endif()
+    file(READ "${v2_input}" prefix LIMIT 9 HEX)
+    if(NOT prefix STREQUAL expected)
+        message(FATAL_ERROR "v2 头部错误：${prefix}")
+    endif()
+    run_success(decrypt-password.txt verify "${v2_input}")
+    run_failure(wrong-password.txt "${v2_output}" decrypt "${v2_input}" "${v2_output}")
+    run_success(decrypt-password.txt decrypt "${v2_input}" "${v2_output}")
+    file(SHA256 "${source}" before)
+    file(SHA256 "${v2_output}" after)
+    if(NOT before STREQUAL after)
+        message(FATAL_ERROR "v2 输出内容错误")
+    endif()
+endforeach()
+
 foreach(algorithm IN ITEMS aes xchacha aes-256-gcm xchacha20-poly1305)
     set(encrypted "${TEST_DIR}/加密 文件 🔒-${algorithm}.fcry")
     file(REMOVE "${encrypted}" "${restored}")
@@ -69,7 +100,7 @@ foreach(algorithm IN ITEMS aes xchacha aes-256-gcm xchacha20-poly1305)
         set(decrypt_command decrypt)
         set(algorithm_option algorithm)
     endif()
-    run_success(encrypt-password.txt ${encrypt_command} "${source}" "${encrypted}" ${algorithm_option} "${algorithm}"
+    run_success(encrypt-password.txt ${encrypt_command} "${source}" "${encrypted}" --v1 ${algorithm_option} "${algorithm}"
         memory-kib 8192 iterations 1 parallelism 1)
     if(NOT last_output MATCHES "加密完成" OR NOT last_output MATCHES "忘记密码")
         message(FATAL_ERROR "加密完成提示不完整")
@@ -110,6 +141,8 @@ run_failure(encrypt-password.txt "${TEST_DIR}/invalid.fcry" encrypt "${source}" 
     memory-kib 0)
 
 # 同一选项的不同写法也必须判为重复，开关冲突不能靠顺序覆盖。
+expect_option_error("选项重复或冲突" --v1 --v2)
+expect_option_error("选项重复或冲突" --v1 --v1)
 expect_option_error("选项重复或冲突" --no-progress --no-progress)
 expect_option_error("选项重复或冲突" algorithm aes -a xchacha)
 expect_option_error("选项重复或冲突" compress no-compress)
@@ -237,7 +270,7 @@ foreach(pair IN ITEMS "原始 图片 🔑.PNG,png" "archive.TAR.GZ,tar.gz" "phot
     set(typed_output "${TEST_DIR}/自动 恢复 🔓")
     file(REMOVE "${typed_cipher}" "${typed_output}" "${typed_output}.${extension}"
         "${TEST_DIR}/explicit.bin")
-    run_success(encrypt-password.txt -e "${name}" "${typed_cipher}" -z
+    run_success(encrypt-password.txt -e "${name}" "${typed_cipher}" --v1 -z
         memory-kib 8192 iterations 1 parallelism 1)
     run_success(decrypt-password.txt -i "${typed_cipher}")
     if(NOT last_output MATCHES "文件类型：${extension}")
@@ -265,7 +298,7 @@ endforeach()
 # 无后缀才用 magic；已登记文本扩展名不会因内容不同而被覆盖。
 file(WRITE "${TEST_DIR}/magic-pdf" "%PDF-1.7\nmagic fixture\n")
 file(REMOVE "${TEST_DIR}/magic.fcry" "${TEST_DIR}/magic-restored.pdf")
-run_success(encrypt-password.txt encrypt magic-pdf "${TEST_DIR}/magic.fcry"
+run_success(encrypt-password.txt encrypt magic-pdf "${TEST_DIR}/magic.fcry" --v1
     memory-kib 8192 iterations 1 parallelism 1)
 run_success(decrypt-password.txt decrypt "${TEST_DIR}/magic.fcry" "${TEST_DIR}/magic-restored")
 file(SHA256 "${TEST_DIR}/magic-pdf" magic_before)

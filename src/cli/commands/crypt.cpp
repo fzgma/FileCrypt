@@ -31,7 +31,13 @@ void crypt_file(bool encrypting, int argc, char** argv) {
         filecrypt::app::EncryptOptions options;
         options.algorithm = parsed.algorithm;
         options.compressed = parsed.compressed;
-        options.kdf = parsed.kdf;
+        if (parsed.v2) {
+            options.version = 2;
+            if (parsed.custom_kdf) options.v2_kdf = parsed.kdf;
+        } else {
+            options.version = 1;
+            options.kdf = parsed.kdf;
+        }
         options.limits = parsed.limits;
         options.directory_limits = parsed.directory_limits;
         filecrypt::app::encrypt_file(input, output, password, options);

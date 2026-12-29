@@ -84,7 +84,7 @@ void run(const std::filesystem::path& directory) {
     using namespace filecrypt;
     const auto path = directory / "v2-sample.fcry";
     app::SampleOptions options;
-    check(options.version == 2 && app::EncryptOptions{}.version == 1, "Creation defaults changed outside sample");
+    check(options.version == 2 && app::EncryptOptions{}.version == 2, "Creation must default to v2");
     for (const auto algorithm : {"aes-256-gcm", "xchacha20-poly1305"}) {
         options.algorithm = algorithm;
         for (const bool is_directory : {false, true}) {

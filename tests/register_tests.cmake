@@ -33,6 +33,15 @@ add_test(NAME cli_directory_crypt COMMAND "${CMAKE_COMMAND}"
     "-DCLEANUP_TOOL=${directory_crypt_test_command}"
     -P "${FILECRYPT_TEST_SOURCE_DIR}/cli/directory_test.cmake")
 set_tests_properties(cli_directory_crypt PROPERTIES LABELS "integration;smoke")
+add_test(NAME cli_v2_commands COMMAND "${CMAKE_COMMAND}"
+    "-DFILECRYPT=${filecrypt_command}" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-v2-commands"
+    -P "${FILECRYPT_TEST_SOURCE_DIR}/cli/v2_commands.cmake")
+set_tests_properties(cli_v2_commands PROPERTIES LABELS "integration;v2")
+add_test(NAME cli_v2_directory COMMAND "${CMAKE_COMMAND}"
+    "-DFILECRYPT=${filecrypt_command}" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-v2-directory-test"
+    "-DCLEANUP_TOOL=${directory_crypt_test_command}" -DUSE_V2=ON
+    -P "${FILECRYPT_TEST_SOURCE_DIR}/cli/directory_test.cmake")
+set_tests_properties(cli_v2_directory PROPERTIES LABELS "integration;v2")
 add_test(NAME v2_directory_manifest COMMAND ${FILECRYPT_TEST_RUNNER} "${v2_single_test_command}" directory)
 set_tests_properties(v2_directory_manifest PROPERTIES LABELS "unit;v2")
 add_test(NAME cli_directory_corpus COMMAND "${CMAKE_COMMAND}"

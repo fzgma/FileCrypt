@@ -253,7 +253,6 @@ void cancellation() {
     std::ofstream(source / "a", std::ios::binary) << std::string(150000, 'a');
     std::ofstream(source / "b", std::ios::binary) << "tail";
     app::EncryptOptions options;
-    options.version = 2;
     options.compressed = true;
     options.v2_kdf = crypto::Argon2idParameters{64, 2, 1};
     const auto create = [&] { app::encrypt_file(source, encrypted, password, options); };

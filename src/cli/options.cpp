@@ -124,6 +124,16 @@ FileOptions parse_file_options(CommandKind command, int argc, char** argv, int f
             options.no_progress = true;
             continue;
         }
+        if ((name == "--v1" || name == "--v2") && encrypting) {
+            claim_option(seen, "version");
+            options.v2 = name == "--v2";
+            continue;
+        }
+        if (name == "--full" && command == CommandKind::rekey) {
+            claim_option(seen, name);
+            options.full = true;
+            continue;
+        }
         if (name == "--replace" && command == CommandKind::rekey) {
             claim_option(seen, "--replace");
             options.replace = true;
@@ -183,6 +193,8 @@ FileOptions parse_file_options(CommandKind command, int argc, char** argv, int f
             break;
         }
     }
+    options.custom_kdf = seen.contains("memory-kib") || seen.contains("iterations") || seen.contains("parallelism");
+    if (encrypting && options.v2 && !seen.contains("parallelism")) options.kdf.parallelism = 5;
     if (!encrypting && seen.contains("max-output-bytes")) {
         options.directory_limits.max_output_bytes = std::min(
             options.directory_limits.max_output_bytes, options.decompression_limits.max_output_bytes);

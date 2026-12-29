@@ -65,7 +65,7 @@ void clean(const std::filesystem::path& directory) {
 }
 const crypto::SecureBytes password{'d', 'i', 'r'};
 /// 返回低成本测试 KDF 配置，不作为生产默认值。
-app::EncryptOptions options() { app::EncryptOptions result; result.kdf = {8192, 1, 1}; return result; }
+app::EncryptOptions options() { app::EncryptOptions result; result.version = 1; result.kdf = {8192, 1, 1}; return result; }
 
 /// 为测试指定的归档载荷生成有效 Tag，使畸形结构进入认证后的校验阶段。
 void authenticated_archive(const std::filesystem::path& file, std::span<const std::byte> plaintext,

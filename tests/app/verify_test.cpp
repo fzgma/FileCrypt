@@ -92,6 +92,7 @@ void run(const std::filesystem::path& root) {
         for (const bool compressed : {false, true}) {
             for (const auto& input : {source / "data", source}) {
                 app::EncryptOptions options;
+                options.version = 1;
                 options.algorithm = algorithm;
                 options.compressed = compressed;
                 options.kdf = {8192, 1, 1};

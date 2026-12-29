@@ -57,6 +57,7 @@ void rekey_file(int argc, char** argv) {
     const auto parsed = parse_file_options(CommandKind::rekey, argc, argv, replacing ? 3 : 4);
     filecrypt::app::RekeyOptions options;
     options.replace = parsed.replace;
+    options.full = parsed.full;
     options.limits = parsed.limits;
     options.decompression_limits = parsed.decompression_limits;
     options.directory_limits = parsed.directory_limits;
@@ -77,10 +78,12 @@ void rekey_file(int argc, char** argv) {
             throw std::invalid_argument("两次新密码不一致，未开始换密");
         }
     }
-    filecrypt::app::rekey_file(input, output, old_password, new_password, options);
+    const auto scope = filecrypt::app::rekey_file(input, output, old_password, new_password, options);
     status.finish();
     old_password.clear();
     new_password.clear();
+    if (scope == app::RekeyScope::header)
+        std::println("快速换密仅验证密钥包装，未验证清单和数据。请用 verify 完整验证。旧头和旧密码仍可解锁当前数据。");
     std::println("换密完成：{}", utils::display_path(output));
 }
 

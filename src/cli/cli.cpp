@@ -59,7 +59,9 @@ int run(int argc, char** argv) {
         }
         const std::string_view command = argv[1];
         if (command == "info" || command == "-i") {
-            return info_file(argc, argv);
+            return info_file(argc, argv, false);
+        } else if (command == "list" || command == "-l") {
+            return info_file(argc, argv, true);
         } else if (command == "verify" || command == "-v") {
             verify_file(argc, argv);
         } else if (command == "rekey" || command == "-r") {
