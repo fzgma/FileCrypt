@@ -4,14 +4,7 @@
 **版本：FileCrypt Format v2**  
 **适用范围：单文件与目录加密容器**
 
-本文记录 FileCrypt v2 当前已确定的容器结构、编码规则和处理约束。本文不代表代码已经实现，也不代表尚未确定的密码学参数已经具备跨实现互操作性。
-
-以下事项明确暂缓：
-
-- Argon2id 的 Memory Cost、Iterations、Parallelism 继续暂缓，开发期间沿用现有实现的默认配置，不在文件中保存这些参数；这不表示已有 v2 读写器。
-- 不在本文中擅自指定其他未决定的密码学参数。
-
-除明确暂缓事项外，本文中的设计规则作为当前开发和实现的基线。
+本文与[格式补充规范](FORMAT_ADDITION.md)共同定义 v2。本文已合入补充规范中的 Flags、KDF 参数、Footer 和认证输入规则。KDF 性能与本机资源预算评估仍然暂缓。当前实现与验证范围见[开发说明](README.md)。
 
 ---
 
@@ -94,20 +87,17 @@ Manifest 紧接公共头，单文件或目录类型由加密 Manifest 描述。
 
 ### 3.3 Flags 与压缩控制
 
-Flags 为 16 位小端整数，目前只定义最低位。
+Flags 为 16 位小端整数。Bit 0 控制压缩，Bit 1 表示文件末尾存在 12 字节 KDF Footer。Bit 2–15 必须为零。
 
-| 值 | 含义 |
-|---|---|
-| `0x0000` | 禁用压缩 |
-| `0x0001` | 启用 Zstandard 压缩 |
-| 其他值 | 拒绝 |
+| Flags | Data 编码 | KDF 参数 |
+|---|---|---|
+| `0x0000` | 原始数据 | 规范默认值 |
+| `0x0001` | 独立 Zstandard 帧 | 规范默认值 |
+| `0x0002` | 原始数据 | 自定义 Footer |
+| `0x0003` | 独立 Zstandard 帧 | 自定义 Footer |
 
-Bit 1–15 为保留位，必须全部为零。
+其他 Flags 值必须拒绝。
 
-压缩模式由公共头统一决定：
-
-- `Flags = 0x0000`：所有 Data 记录均使用未压缩数据区。
-- `Flags = 0x0001`：所有 Data 记录均使用独立的 Zstandard 帧。
 - 同一容器内严禁混用压缩和未压缩的 Data 记录。
 - 即使压缩后数据变大，启用压缩时仍保存 Zstandard 帧，不回退为原始数据。
 - Manifest 不压缩。
@@ -125,11 +115,11 @@ Metadata Length 包含：
 3. 公共头 Padding。
 4. 所有 Manifest 记录的 Record Header、密文载荷和 AEAD Tag。
 
-Metadata Length 不包含任何 Data 记录。
+Metadata Length 不包含 Data 记录或 KDF Footer。
 
 读取器完成全部 Manifest 记录后，实际文件偏移必须等于 Metadata Length。
 
-如果容器没有 Data 记录，例如仅含空文件或空目录，Metadata Length 等于文件总长度，文件在最后一条 Manifest 记录之后立即结束。
+没有 Data 时，Metadata Length 指向最后一条 Manifest 的结束位置。默认参数模式下该位置为 EOF，自定义参数模式下为 Footer 起点。
 
 ### 3.5 公共头的 16 字节对齐
 
@@ -211,10 +201,10 @@ Password Bytes = UTF-8 encoding of user password
 - Argon2id 用于从密码和公共头 Salt 派生密码相关密钥材料。
 - Salt 为公共头中的 16 字节值。
 - Argon2id 输出长度当前采用 32 字节。
-- Memory Cost、Iterations 和 Parallelism 不存储在文件中。
-- 这些成本参数继续暂缓，开发期间沿用现有实现的默认配置；这不表示已有 v2 读写器。
+- Argon2id 版本为 1.3。Flags Bit 1 为 0 时固定使用 65536 KiB 内存、3 次迭代和 5 lanes，不写 Footer。
+- Bit 1 为 1 时，读取文件最后 12 字节。依次为 Memory Cost（KiB）、Iterations、Parallelism，均为小端 `uint32`。显式指定与默认值相同的参数也写入 Footer。
 
-由于成本参数的具体值尚未纳入冻结规范，当前文件格式还不能仅凭本文保证任意独立实现之间的密码解锁互操作性。未来应在不破坏既有兼容性的前提下补齐统一的 KDF 参数规则。
+两种模式都将实际生效的三项参数按上述顺序编码成 12 字节，参与包装 AAD 和 Header HMAC。读取器在执行 Argon2id 前检查参数合法性与本机资源限制。
 
 ### 4.3 从密码相关材料派生 Header HMAC Key 与 Wrap Key
 
@@ -288,8 +278,9 @@ AAD 的精确拼接顺序为：
 5. Data AEAD Suite 原始字节。
 6. Metadata Length 原始字节。
 7. Argon2id Salt 原始字节。
+8. 第 4.2 节定义的 12 字节实际 KDF 参数。
 
-所有字段使用其在文件中的规范字节编码直接拼接，不加入分隔符或 NUL 终止符。
+按上述顺序直接拼接，不加入分隔符或 NUL 终止符。默认参数模式同样追加参数字节。
 
 Wrap Nonce 作为 AEAD 的独立 Nonce 输入，不重复拼接到 AAD。Wrapped DEK 和 Header HMAC 也不包含在包装 AAD 中。
 
@@ -297,7 +288,7 @@ Wrap Nonce 作为 AEAD 的独立 Nonce 输入，不重复拼接到 AAD。Wrapped
 
 Header HMAC 使用 Header HMAC Key，算法为 HMAC-SHA256，输出标签长度为 32 字节。
 
-HMAC 输入是从文件偏移 `0x00` 开始，到 Wrapped DEK 最后一个字节结束为止的所有原始公共头字节。
+HMAC 输入由两段依次拼接。第一段为文件偏移 `0x00` 至 Wrapped DEK 末尾的原始字节，第二段为第 4.2 节定义的 12 字节实际 KDF 参数。
 
 包含：
 
@@ -309,6 +300,7 @@ HMAC 输入是从文件偏移 `0x00` 开始，到 Wrapped DEK 最后一个字节
 - Argon2id Salt。
 - Wrap Nonce。
 - Wrapped DEK。
+- 实际生效的 KDF 参数三元组。
 
 不包含：
 
@@ -803,12 +795,12 @@ AEAD 解密得到的载荷直接对应数据区：
 
 公共头 Flags 是整个容器压缩行为的权威来源。
 
-- Flags 关闭：所有 Data 数据区均为原始数据。
-- Flags 开启：所有 Data 数据区均为一个 Zstandard 帧。
+- Flags Bit 0 为 0 时，所有 Data 数据区均为原始数据。
+- Flags Bit 0 为 1 时，每条 Data 的数据区均为一个 Zstandard 帧。
 - 启用压缩时，即使压缩后比原始数据更大，也必须使用压缩帧。
 - 不允许任何 Data 记录回退为原始数据。
 
-压缩等级不需要保存在容器中，因为解码不依赖编码时的压缩等级。v2 创建操作默认不压缩；启用压缩时采用等级 3，除非产品层后续另行调整。这是待实现的创建策略，不表示已有 v2 写入器。
+v2 创建操作默认不压缩，启用压缩时采用等级 3。解码不依赖压缩等级，容器中不保存该值。
 
 ### 14.3 解压与长度验证
 
@@ -831,7 +823,9 @@ AEAD 解密得到的载荷直接对应数据区：
 
 容器顺序固定为：
 
-`公共头 → 全部 Manifest 记录 → 全部 Data 记录 → EOF`
+`公共头 → 全部 Manifest 记录 → 全部 Data 记录 → 可选 KDF Footer → EOF`
+
+Footer 仅在 Flags Bit 1 为 1 时出现。它不属于记录，也不占用记录序号。
 
 Manifest 和 Data 记录均采用各自的 Record Type 和 AEAD Key。
 
@@ -852,7 +846,7 @@ Data 记录数量等于 Mapping Section 中解析得到的映射条目数。
 
 ### 15.3 精确 EOF
 
-在所有预期 Data 记录完成读取、认证、长度校验和必要的载荷校验之后，必须立即到达 EOF。
+完成全部预期记录的认证、长度和载荷检查后，根据 Bit 1 检查文件末尾。默认模式必须立即到达 EOF。自定义模式必须读取 12 字节 Footer，核对其与解锁使用的参数字节一致，随后立即到达 EOF。
 
 以下情况均必须拒绝：
 
@@ -863,10 +857,10 @@ Data 记录数量等于 Mapping Section 中解析得到的映射条目数。
 - 任何记录认证失败。
 - 映射与文件条目不一致。
 - Data 记录数量与映射数量不一致。
-- 预期记录读取完成后仍有额外字节。
+- 缺失声明的 Footer，或规定的记录及可选 Footer 后仍有额外字节。
 - Metadata Length 与 Manifest 区域实际结束偏移不符。
 
-如果容器没有任何 Data 记录，则最后一条 Manifest 记录之后必须立即 EOF，且 Metadata Length 等于文件总长度。
+无 Data 时也遵守同一规则。文件总长度为 Metadata Length 加上 Footer 长度（0 或 12 字节）。
 
 ### 15.4 不保存全文件摘要
 
@@ -896,7 +890,7 @@ Data 记录数量等于 Mapping Section 中解析得到的映射条目数。
 3. 根据套件确定公共头字段长度及 Padding 长度。
 4. 检查填充字节全部为零，检查所有长度和字段的基础合法性。
 5. 将用户密码直接转换为 UTF-8 字节，不执行规范化或其他字符串修改。
-6. 使用 Salt 和当前 Argon2id 参数派生密码相关材料。
+6. 根据 Bit 1 取默认参数或读取 Footer。检查参数合法性和本机预算后，使用 Salt 和实际 Argon2id 参数派生密码相关材料。
 7. 使用 HKDF-SHA256 分别派生 Header HMAC Key 与 Wrap Key。
 8. 验证 Header HMAC。
 9. HMAC 通过后，使用包装 AEAD 解开 DEK。
@@ -1021,15 +1015,12 @@ Container Kind 为 `0x02`。
 9. 记录 AAD 只包含 5 字节 Record Header；记录序号通过 Nonce 构造绑定。
 10. 所有记录完成认证与必要的逻辑长度验证后，才可以发布恢复结果。
 11. 不存在 END 记录。
-12. 最后一条预期 Data 记录之后必须立即到达 EOF。
-13. 无 Data 记录的容器必须在最后一条 Manifest 记录之后立即 EOF，且 Metadata Length 等于文件总长度。
+12. 最后一条记录之后按 Flags Bit 1 检查可选 Footer，然后必须立即到达 EOF。
+13. 无 Data 时，Metadata Length 等于文件总长度减去 Footer 长度。
 
 ## 20. 当前明确保留的暂缓事项
 
-本冻结基线不擅自补齐以下值：
-
-- Argon2id 的 Memory Cost、Iterations 和 Parallelism 继续暂缓，开发期间沿用现有实现的默认配置，不存入公共头。
-- 在 KDF 参数规则最终补齐之前，本文是已确认设计的冻结基线，但不能宣称它已经是所有独立实现都可直接互操作的完整密码学规范。
+第 4.2 节规定的默认值和 Footer 布局已经确定。生产环境 KDF 成本测量与资源策略评估仍然暂缓。跨实现互操作性需要独立向量和跨平台验证。
 
 4 MiB 小文件分类边界及合包目标、128 MiB 大文件块大小，以及 AES-256-GCM 的 `0x01` 和 XChaCha20-Poly1305 的 `0x02` 套件编号均为确定事项，不属于暂缓范围。
 

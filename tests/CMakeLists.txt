@@ -1,6 +1,10 @@
 add_executable(header_test format/v1/header_test.cpp)
 target_link_libraries(header_test PRIVATE FileCrypt::Format)
 
+add_executable(v2_single_test app/v2_single_test.cpp app/v2_empty_test.cpp)
+target_link_libraries(v2_single_test PRIVATE FileCrypt::App FileCrypt::Format FileCrypt::Compression)
+set(v2_single_test_command "$<TARGET_FILE:v2_single_test>")
+
 add_executable(v2_header_test format/v2/header_test.cpp)
 target_link_libraries(v2_header_test PRIVATE FileCrypt::Format)
 
@@ -27,7 +31,7 @@ add_executable(expected_test format/expected_test.cpp)
 target_link_libraries(expected_test PRIVATE FileCrypt::Format)
 
 # 单元测试可单独构建，测试程序统一放在 build/tests/unit。
-set(unit_test_targets header_test v2_header_test metadata_test aad_test detect_test crypto_test compression_test directory_test expected_test)
+set(unit_test_targets header_test v2_single_test v2_header_test metadata_test aad_test detect_test crypto_test compression_test directory_test expected_test)
 foreach(test_target IN LISTS unit_test_targets)
     set_target_properties(${test_target} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/unit")

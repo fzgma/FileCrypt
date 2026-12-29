@@ -51,11 +51,20 @@ struct EncryptOptions {
     directory::Limits directory_limits{};
 };
 
+struct ManifestEntry {
+    std::uint32_t parent;
+    bool folder;
+    std::string name;
+    std::uint64_t size;
+    bool operator==(const ManifestEntry&) const = default;
+};
+
 struct RekeyOptions {
     bool replace{false};
     crypto::KdfLimits limits{262144, 10, 16};
     compression::DecompressionLimits decompression_limits{};
     directory::Limits directory_limits{};
+    bool full{false}; // v1 始终完整换密；v2 默认只重包 DEK。
 };
 
 /// 识别文件版本并调用相应流程读取公开信息。
