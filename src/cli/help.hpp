@@ -1,6 +1,6 @@
 #pragma once
 
-#include <print>
+#include "../utils/console.hpp"
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -151,7 +151,7 @@ KDF 上限（encrypt、decrypt、verify、rekey）：
     };
     for (const auto& page : pages) {
         if (page.name == topic) {
-            std::print("{}", page.text);
+            console::print("{}", page.text);
             return;
         }
     }

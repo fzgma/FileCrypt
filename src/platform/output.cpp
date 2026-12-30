@@ -23,6 +23,7 @@
     #include <windows.h>
     #include <sddl.h>
     #include "../utils/win32_resource.hpp"
+    #include "../utils/console.hpp"
 #else
     #include <cerrno>
     #include <fcntl.h>
@@ -179,8 +180,10 @@ struct OutputTransaction::Impl {
                 const auto error = GetLastError();
                 if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
                     // 析构不能抛异常，但清理失败必须留下诊断，不能静默遗留明文。
-                    std::fprintf(stderr, "临时输出清理失败（Windows 错误 %lu）\n",
+                    char message[128];
+                    std::snprintf(message, sizeof(message), "临时输出清理失败（Windows 错误 %lu）\n",
                         static_cast<unsigned long>(error));
+                    console::write(stderr, message);
                 }
             }
 #else

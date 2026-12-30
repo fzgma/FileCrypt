@@ -3,6 +3,7 @@
 #include "win32_resource.hpp"
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace filecrypt::utils {
@@ -26,6 +27,23 @@ inline std::string argument_utf8(const wchar_t* text) {
         throw std::runtime_error("Command-line UTF-8 conversion failed");
     }
     return result;
+}
+
+// Windows 参数中的引号和结束引号之前的反斜杠须按 CRT 规则转义。
+inline void append_argument(std::wstring& command, std::wstring_view value) {
+    command += L" \"";
+    std::size_t slashes{};
+    for (const auto c : value) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        command.append(c == L'"' ? 2 * slashes + 1 : slashes, L'\\');
+        command += c;
+        slashes = 0;
+    }
+    command.append(2 * slashes, L'\\');
+    command += L'"';
 }
 
 /// 同时拥有参数文本和指针数组，确保传给 CLI 的 argv 在调用期间有效。

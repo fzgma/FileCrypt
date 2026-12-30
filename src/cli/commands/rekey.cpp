@@ -4,7 +4,10 @@
 #include "../../utils/path.hpp"
 #include <filecrypt/io/password.hpp>
 #include <filecrypt/error.hpp>
-#include <print>
+#include "../../utils/console.hpp"
+#ifdef _WIN32
+#include "../win32_access.hpp"
+#endif
 #include <stdexcept>
 
 namespace filecrypt::cli {
@@ -15,11 +18,18 @@ void check_rekey_paths(const std::filesystem::path& input,
     if (input.empty() || output.empty()) {
         throw std::invalid_argument("换密输入和输出路径不能为空");
     }
-    std::error_code error;
-    const auto source = std::filesystem::symlink_status(input, error);
-    if (error && error != std::errc::no_such_file_or_directory) {
-        throw OperationError(ErrorCode::io_error, "无法检查换密输入路径");
-    }
+    auto status = [](const std::filesystem::path& path, const char* message) {
+        std::error_code error;
+        const auto result = std::filesystem::symlink_status(path, error);
+#ifdef _WIN32
+        if (error == std::error_code(ERROR_ACCESS_DENIED, std::system_category()))
+            throw win32::AccessDenied(message);
+#endif
+        if (error && error != std::errc::no_such_file_or_directory)
+            throw OperationError(ErrorCode::io_error, message);
+        return result;
+    };
+    const auto source = status(input, "无法检查换密输入路径");
     if (!std::filesystem::is_regular_file(source)) {
         throw std::invalid_argument("换密输入必须是存在的普通文件，不能是符号链接");
     }
@@ -28,15 +38,17 @@ void check_rekey_paths(const std::filesystem::path& input,
         std::filesystem::absolute(output).lexically_normal()) {
         throw OperationError(ErrorCode::output_conflict, "换密另存的输入与输出不能相同，替换原文件请使用 --replace");
     }
-    const auto destination = std::filesystem::symlink_status(output, error);
-    if (error && error != std::errc::no_such_file_or_directory) {
-        throw OperationError(ErrorCode::io_error, "无法检查换密输出路径");
-    }
-    if (std::filesystem::exists(destination)) {
+    if (std::filesystem::exists(status(output, "无法检查换密输出路径"))) {
         throw OperationError(ErrorCode::output_conflict, "换密输出已存在，拒绝覆盖");
     }
     const auto parent = output.has_parent_path() ? output.parent_path() : std::filesystem::current_path();
-    if (!std::filesystem::is_directory(parent, error) || error) {
+    std::error_code error;
+    const auto directory = std::filesystem::is_directory(parent, error);
+#ifdef _WIN32
+    if (error == std::error_code(ERROR_ACCESS_DENIED, std::system_category()))
+        throw win32::AccessDenied("无法检查换密输出目录");
+#endif
+    if (!directory || error) {
         throw OperationError(ErrorCode::io_error, "换密输出的父目录不存在或不可访问");
     }
 }
@@ -67,6 +79,10 @@ void rekey_file(int argc, char** argv) {
     const auto input = ciphertext_path(raw_input);
     const auto output = replacing ? input : ciphertext_path(raw_output);
     check_rekey_paths(input, output, replacing);
+#ifdef _WIN32
+    win32::check_input(input, replacing);
+    win32::check_output(output, false);
+#endif
     CommandProgress status(parsed.no_progress);
     auto old_password = filecrypt::io::read_password("旧密码：");
     if (old_password.empty()) throw std::invalid_argument("旧密码不能为空");
@@ -83,8 +99,8 @@ void rekey_file(int argc, char** argv) {
     old_password.clear();
     new_password.clear();
     if (scope == app::RekeyScope::header)
-        std::println("快速换密仅验证密钥包装，未验证清单和数据。请用 verify 完整验证。旧头和旧密码仍可解锁当前数据。");
-    std::println("换密完成：{}", utils::display_path(output));
+        console::println("快速换密仅验证密钥包装，未验证清单和数据。请用 verify 完整验证。旧头和旧密码仍可解锁当前数据。");
+    console::println("换密完成：{}", utils::display_path(output));
 }
 
 } // namespace filecrypt::cli

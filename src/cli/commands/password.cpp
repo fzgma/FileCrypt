@@ -5,13 +5,7 @@
 #include <stdexcept>
 #include <string_view>
 #ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
+    #include "../../utils/console.hpp"
 #else
     #include <csignal>
     #include <unistd.h>
@@ -77,7 +71,12 @@ void generate_password_command(int argc, char** argv) {
     PipeSignalGuard pipe_signal;
 #endif
     if (output_is_terminal()) {
-        if (std::fputs("请自行安全保存此密码，程序不会保存或再次显示。\n", stderr) == EOF || std::fflush(stderr) != 0)
+        constexpr auto notice = "请自行安全保存此密码，程序不会保存或再次显示。\n";
+#ifdef _WIN32
+        if (!console::write(stderr, notice) || std::fflush(stderr) != 0)
+#else
+        if (std::fputs(notice, stderr) == EOF || std::fflush(stderr) != 0)
+#endif
             throw std::runtime_error("无法输出密码保存提示");
     }
     if (std::fwrite(password.data(), 1, password.size(), stdout) != password.size() ||

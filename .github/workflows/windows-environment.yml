@@ -1,0 +1,31 @@
+name: Windows 依赖缓存预热
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/windows-environment/**'
+      - '.github/workflows/windows-environment.yml'
+      - '.github/workflows/build-test.yml'
+      - 'cmake/triplets/x64-windows-release.cmake'
+  schedule:
+    # 每周访问两次，避免定时任务稍有延迟就超过七天未访问期限。
+    - cron: '37 3 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-environment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  environment:
+    name: 缓存 / Windows MSVC x64
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/windows-environment

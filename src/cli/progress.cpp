@@ -3,10 +3,7 @@
 #include <cstdio>
 #include <format>
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "../utils/console.hpp"
 #else
 #include <unistd.h>
 #endif
@@ -71,7 +68,11 @@ void CommandProgress::display(Stage stage, std::uint64_t done, std::uint64_t tot
     last_ = stage;
     auto line = total ? std::format("{}  {:.1f}%  {} / {} B", label(stage),
         100.0 * static_cast<double>(done) / total, done, total) : std::string(label(stage));
+#ifdef _WIN32
+    console::print(stderr, "\r{:<67}", line);
+#else
     std::fprintf(stderr, "\r%-67s", line.c_str());
+#endif
     std::fflush(stderr);
 }
 

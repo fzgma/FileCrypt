@@ -4,13 +4,7 @@
 #include <stdexcept>
 
 #ifdef _WIN32
-    #ifndef WIN32_LEAN_AND_MEAN
-        #define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-        #define NOMINMAX
-    #endif
-    #include <windows.h>
+    #include "../utils/console.hpp"
 #else
     #include <cerrno>
     #include <poll.h>
@@ -124,8 +118,9 @@ Botan::secure_vector<std::uint8_t> read_terminal_password(const EchoGuard& guard
 Botan::secure_vector<std::uint8_t> read_password(std::string_view prompt) {
     progress::check();
     EchoGuard guard;
-    std::cerr << prompt << std::flush;
 #ifdef _WIN32
+    if (!console::write(stderr, prompt) || std::fflush(stderr) != 0)
+        throw std::runtime_error("无法输出密码提示");
     if (guard.terminal) {
         Botan::secure_vector<wchar_t> wide;
         // Ctrl+C 不一定能唤醒 ReadConsoleW。等待控制台事件时定期检查取消请求。
@@ -184,6 +179,7 @@ Botan::secure_vector<std::uint8_t> read_password(std::string_view prompt) {
         return password;
     }
 #else
+    std::cerr << prompt << std::flush;
     if (guard.terminal) return read_terminal_password(guard);
 #endif
     Botan::secure_vector<std::uint8_t> password;

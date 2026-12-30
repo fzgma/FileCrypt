@@ -1,0 +1,42 @@
+name: Windows environment
+description: 恢复 vcpkg 二进制缓存并安装 MSVC Release 依赖。
+runs:
+  using: composite
+  steps:
+    - name: 准备 vcpkg 二进制缓存
+      id: config
+      shell: pwsh
+      env:
+        TRIPLET_HASH: ${{ hashFiles('cmake/triplets/x64-windows-release.cmake') }}
+      run: |
+        $directory = "$env:RUNNER_TEMP/vcpkg-binary-cache"
+        New-Item -ItemType Directory -Path $directory -Force | Out-Null
+        $mode = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'read' } else { 'readwrite' }
+        "VCPKG_BINARY_SOURCES=clear;files,$directory,$mode" >> $env:GITHUB_ENV
+        $revision = git -C "$env:VCPKG_INSTALLATION_ROOT" rev-parse HEAD
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "prefix=vcpkg-binary-v1-windows-2025-vs2026-$revision-$env:TRIPLET_HASH-" >> $env:GITHUB_OUTPUT
+    - name: 恢复 vcpkg 二进制缓存
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-binary-cache
+        key: ${{ steps.config.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ${{ steps.config.outputs.prefix }}
+    - name: 使用 vcpkg 安装 Botan 和 Zstandard
+      id: install
+      shell: pwsh
+      run: |
+        $directory = "$env:RUNNER_TEMP/vcpkg-binary-cache"
+        $before = @(Get-ChildItem -LiteralPath $directory -Filter '*.zip' -Recurse -File).Count
+        & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install botan:x64-windows-release zstd:x64-windows-release "--overlay-triplets=$env:GITHUB_WORKSPACE/cmake/triplets"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $after = @(Get-ChildItem -LiteralPath $directory -Filter '*.zip' -Recurse -File).Count
+        Write-Host "ref=$env:GITHUB_REF packages_before=$before packages_after=$after"
+        if ($after -gt $before) { 'cache-updated=true' >> $env:GITHUB_OUTPUT }
+    - name: 保存 vcpkg 二进制缓存
+      if: github.ref_type != 'tag' && steps.install.outputs.cache-updated == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-binary-cache
+        key: ${{ steps.cache.outputs.cache-primary-key }}

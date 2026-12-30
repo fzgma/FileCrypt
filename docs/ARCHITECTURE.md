@@ -1,8 +1,8 @@
 # FileCrypt Architecture
 
-**FileCrypt v2.0.0：版本隔离与共享基础能力**
+**FileCrypt v2.0.1：版本隔离与共享基础能力**
 
-v1 和 v2 共用目录批量同步机制。该改动已通过[本地回归](v2/SINGLE_FILE_TESTS.md)，[跨平台复验与正式发布验收](v2/VALIDATION.md)尚未完成。
+v1 和 v2 共用的目录批量同步机制已通过 v2.0.0 标签的[跨平台回归](v2/SINGLE_FILE_TESTS.md)。v2.0.1 的权限预检与 UAC 重试仅在 Windows CLI 生效，不改变应用层接口、容器格式或 Linux 权限处理。验证范围见[验收方案](v2/VALIDATION.md)。
 
 错误类型、模块间传递边界与 CLI `info` 的 expected 实现见 [错误语义与试点评估](ERROR_HANDLING.md)。首批已接入格式校验和信息读取，保留原异常接口与本架构的版本分发、认证及事务规则。
 
@@ -200,7 +200,11 @@ v1 应用层的 `file_type.cpp` 根据文件名选择登记扩展名，无后缀
 `decrypt_file` 返回实际输出路径。CLI 在 v1 恢复时启用已登记扩展名补全。v2 始终使用调用方指定的输出路径。
 Windows CLI 使用 `wmain` 接收原生 UTF-16 参数，严格转换为 UTF-8 后统一解析，路径由 UTF-8 显式构造；
 参数转换通过 `string::resize_and_overwrite` 填充普通字符串，回调不抛异常，转换失败在回调结束后报告；密码仍使用安全容器。
-MinGW 链接时启用 `-municode`。真实控制台输出临时切换为 UTF-8 代码页，刷新后恢复原值；重定向输出保持 UTF-8 字节。
+MinGW 链接时启用 `-municode`。Windows 的 stdout、stderr 分别检测是否连接真实控制台。控制台文本先完整格式化，再按 UTF-8 码点边界转换为 UTF-16，通过 `WriteConsoleW` 写出，不切换代码页；管道和文件保持 UTF-8 字节。
+
+Windows CLI 在读取密码前检查输入可读性，原位换密还检查删除访问权。写入命令在目标父目录独占创建受限临时文件，写入并回读一个固定字节，按句柄标记删除后立即关闭，异常时由 `FILE_FLAG_DELETE_ON_CLOSE` 兜底。预检不遍历目录树，不替代实际输出事务的冲突、身份和持久化检查。
+
+只有预检的访问拒绝才允许在交互控制台通过 `runas` 请求一次 UAC。子进程检查提权状态、恢复原工作目录并重新执行原命令，密码只在预检成功后读取。已经提权、任一标准流被重定向、用户拒绝或重试失败时不再请求。Linux 不执行该预检。
 
 主要职责：
 

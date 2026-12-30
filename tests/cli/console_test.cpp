@@ -5,6 +5,7 @@
     #define NOMINMAX
 #endif
 #include <windows.h>
+#include "../../src/utils/win32_arguments.hpp"
 #include <algorithm>
 #include <iostream>
 #include <filesystem>
@@ -142,7 +143,7 @@ void verify_console(const std::wstring& executable, const wchar_t* arguments,
         throw std::runtime_error("Cannot read Unicode console output");
     }
     text.resize(count);
-    if (text.find(expected_text) == std::wstring::npos) {
+    if (text.find(expected_text) == std::wstring::npos || text.contains(L'\ufffd')) {
         const auto end = text.find_last_not_of(L' ');
         text.resize(end == std::wstring::npos ? 0 : end + 1);
         // 只记录测试命令的公开输出，方便在无交互的 Actions 中诊断。
@@ -163,9 +164,10 @@ int wmain(int argc, wchar_t** argv) {
             // 独立隐藏控制台同时验证 stdout、stderr 及原代码页恢复。
             verify_interrupt(argv[2], true);
             verify_interrupt(argv[2], false);
-            verify_console(argv[2], L"-h", 0, L"用法：");
-            // 旧控制台屏幕缓冲区对 emoji 的表示不稳定；完整 emoji 字节另由管道测试验证。
-            verify_console(argv[2], L"sample unused.fcry \"中文🔑\"", 1, L"未知选项：中文");
+            verify_console(argv[2], L"help encrypt", 0, L"迭代次数");
+            std::wstring command = L"sample unused.fcry";
+            filecrypt::utils::append_argument(command, std::wstring(1360, L'测') + L" 中文 \"路径\"\\");
+            verify_console(argv[2], command.c_str(), 1, L"\"路径\"\\");
             return 0;
         }
         if (argc != 2) {

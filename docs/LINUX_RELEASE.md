@@ -92,7 +92,7 @@ Artifact 下载不保留执行权限，解压后运行 `chmod +x filecrypt` 即�
 
 工作流使用 checkout v7、upload-artifact v7、download-artifact v8.0.1，均使用 Node 24。上传显式设置 `archive: true` 保留命名 ZIP Artifact，下载使用默认解压和摘要校验，只从同次运行获取产物。
 
-`dev-v2` 提交 `c32e32b` 的[跨平台 CI](v2/SINGLE_FILE_TESTS.md)已通过 Linux 发布构建与 ELF 审计，构建环境、六个发行版和 QEMU 基线各通过 29/29 项测试。该运行不涉及标签发布或跨标签缓存复用；[v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)仅作历史参考。
+[v2.0.0 标签运行](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)（`479a00e`）通过 Linux 发布构建与 ELF 审计，构建环境、六个发行版和 QEMU 基线各通过 29/29 项测试。v2.0.1 的 WSL2 本地检查范围另见[测试记录](v2/SINGLE_FILE_TESTS.md)，不替代发布矩阵。
 
 ## 参考资料
 

@@ -1,5 +1,18 @@
 # v2 文件与目录测试记录
 
+## 第十三轮 · v2.0.1 本地回归
+
+2026-12-31，`dev-v2` 在 `479a00e` 基础上验证 Windows 控制台输出和权限预检。以下是本地工作区结果，不是 v2.0.1 标签 CI。
+
+- **Windows x64**：MSYS2 UCRT64、GCC 16.2.0、Botan 3.14.1、Zstandard 1.6.0，Release `build_all` 后运行 CTest，30/30 通过。合并帮助、示例、默认参数往返、验证命令别名和目录限额的重复检查；`cli_directory_corpus` 仍保留两个版本、两种算法和压缩开关共八组往返。另用仅含 Windows 系统目录的 PATH 验证静态验收版帮助、加密、验证和解密。
+- **中文输出**：MSVC 14.52 独立对照程序在代码页 936 和 65001 上使用原 `std::print` 输出 `help encrypt`，均复现“迭”和“上”变成共 5 个替换字符。改用 `WriteConsoleW` 后两处均正确，代码页不变。该对照不是完整 MSVC 发布构建。
+- **权限与清理**：使用限制读取的测试文件，重定向运行 `encrypt`、`decrypt`、`verify`、`info`、`list` 和 `rekey --replace`，均在密码前返回 `1`，无 UAC 提示或新增文件。模拟授权拒绝及子进程返回 `0`、`1`、`130`，核对重试参数转义与退出码。未触发真实 UAC 弹窗。
+- **WSL2**：Ubuntu 26.04、GCC 15，使用临时解包的 Ubuntu 依赖构建 CLI。中文帮助和 v1/v2 单文件加密、验证、解密及内容比对通过，未运行完整发行版矩阵。
+
+## 第十二轮 · v2.0.0 标签发布
+
+2026-12-30，标签 `v2.0.0` 指向 `479a00ed996395c96b87a28a8856367521315187`。[发布工作流 #52717533708](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)通过，包含目录批量同步。Windows MSVC 30/30 及单文件分发检查通过；Linux 构建环境、六个发行版、QEMU 基线各 29/29，ELF 审计通过。[GitHub Release](https://github.com/fzgma/FileCrypt/releases/tag/v2.0.0) 已发布 Windows 和 Linux 程序，`SHA256SUMS` 与 GitHub 记录的两个产物摘要一致。
+
 ## 第十一轮 · v2.0.0 本地发布预检
 
 2026-12-30，`dev-v2` 分支在 `c32e32b` 基础上加入批量同步和版本更新后，执行 v2.0.0 标签前的本地预检。Windows x64、MSYS2 UCRT64、GCC 16.2.0，按 `2.0.0` 重新配置 Release 并构建 `build_all`。常规 CTest 29/29 通过（22.46 秒），`cli_directory_corpus` 1/1 通过（21.52 秒）。另对照清单复核 10 份 v1.1.2 固定密文和目录素材 ZIP 的 SHA-256，全部匹配。

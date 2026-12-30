@@ -6,7 +6,10 @@
 #include <filecrypt/io/file.hpp>
 #include <filecrypt/progress.hpp>
 #include <system_error>
-#include <print>
+#include "../utils/console.hpp"
+#ifdef _WIN32
+#include "win32_access.hpp"
+#endif
 #include <stdexcept>
 #include <string_view>
 
@@ -19,7 +22,7 @@ int failure(ErrorCode code, std::string_view detail) {
     case ErrorCode::invalid_format: category = "文件结构不合法"; break;
     case ErrorCode::unsupported_format: category = "不支持的格式"; break;
     case ErrorCode::authentication_failed:
-        std::println(stderr, "错误：认证失败，密码错误或文件已被篡改。");
+        console::println(stderr, "错误：认证失败，密码错误或文件已被篡改。");
         return 1;
     case ErrorCode::output_conflict: category = "输出冲突"; break;
     case ErrorCode::io_error: category = "文件访问失败"; break;
@@ -27,7 +30,7 @@ int failure(ErrorCode code, std::string_view detail) {
     case ErrorCode::internal_error: category = "内部错误"; break;
     default: break;
     }
-    std::println(stderr, "错误：{}，{}", category, detail);
+    console::println(stderr, "错误：{}，{}", category, detail);
     return 1;
 }
 }
@@ -74,8 +77,12 @@ int run(int argc, char** argv) {
             throw std::invalid_argument("未知命令或多余参数，请使用 help 或 -h 查看用法");
         }
         return 0;
+#ifdef _WIN32
+    } catch (const win32::AccessDenied&) {
+        throw;
+#endif
     } catch (const progress::Cancelled&) {
-        std::println(stderr, "操作已取消。");
+        console::println(stderr, "操作已取消。");
         return 130;
     } catch (const crypto::AuthenticationError&) {
         return failure(ErrorCode::authentication_failed, {});

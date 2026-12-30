@@ -14,14 +14,18 @@ MSVC 编译启用 `/EHsc` 和 `/utf-8`，将缺少异常展开语义的警告视
 
 MSVC 使用 GitHub Actions Cache 保存独立目录中的 vcpkg 二进制包，通过 `VCPKG_BINARY_SOURCES` 配置文件缓存的读写。恢复前缀包含 Windows 构建环境、vcpkg checkout 版本和 Release triplet 内容哈希；vcpkg 根据包 ABI 检查决定能否复用，工具链或依赖变化时重编译受影响的包。
 
-依赖安装成功且新增二进制包后立即保存缓存，保存位于项目构建与测试之前，后续测试失败也能复用依赖。保存键包含运行编号和重跑次数，允许补充新的 ABI 包；全部复用时不重复保存。默认分支建立的缓存可供后续标签运行读取。本轮缓存验证已由用户确认完成。
+[Windows 依赖预热](../.github/workflows/windows-environment.yml)与正式构建复用[同一安装步骤](../.github/actions/windows-environment/action.yml)。预热只在默认分支执行：`main` 上相关配置变更时触发，每周一、四 UTC 03:37 定时运行，也可手动触发。预热只安装依赖，不编译或测试 FileCrypt。
+
+分支运行在安装成功且新增二进制包后立即保存缓存。保存键包含运行编号和重跑次数，允许补充新的 ABI 包；全部复用时不重复保存。标签只读缓存，未命中时仍可从源码构建，但不保存其他标签无法复用的副本。
+
+首次启用或更新依赖后，应先让默认分支预热完成，再推送发布标签。标签不能复用开发分支的缓存，同时推送分支与标签也不保证预热先完成。核对日志中的 `Cache restored from key` 和 vcpkg 的 `Restored N package(s)`，不能仅凭恢复步骤成功判断依赖已复用。
 
 ## 验证与分发
 
 当前 Windows 构建[注册 30 项测试](../tests/register_tests.cmake)，包括 20 项单元测试、4 项正式程序冒烟测试和 6 项非冒烟集成测试。
 
 - 单元测试覆盖格式、版本分派、密码学、压缩、v2 流式读写、目录清单、换密和取消。
-- 冒烟测试覆盖信息读取、文件及目录 CLI 加解密，以及隐藏控制台测试。控制台测试验证非 UTF-8 代码页下的中文标准输出、错误输出及退出后的代码页恢复。另在密码输入和密钥派生时发送 Ctrl+C，核对退出码 130 和回显恢复。
+- 冒烟测试覆盖信息读取、文件及目录 CLI 加解密，以及隐藏控制台测试。控制台测试验证非 UTF-8 代码页下的长中文帮助和错误输出、带引号及尾部反斜杠的参数传递，并确认代码页不变。另在密码输入和密钥派生时发送 Ctrl+C，核对退出码 130 和回显恢复。
 - 非冒烟集成测试覆盖文件与目录 API、v2 命令、v2 目录、v1.1.2 固定密文兼容性（`cli_v1_compat`）及 `cli_directory_corpus`。ZIP 素材执行两个版本、两种算法与压缩开关共八组往返，校验 93 个文件、23 个子目录的完整树、大小与 SHA-256，并拒绝错误密码。
 
 CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称限制、junction 拒绝和已有输出保护。CTest 使用 `unit`、`integration`、`smoke`、`corpus`、`v1`、`v2` 标签；非冒烟集成测试通过 `-L integration -LE smoke` 选择。
@@ -32,4 +36,4 @@ CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称�
 
 推送 `v*` 标签触发[发布工作流](../.github/workflows/release.yml)。发布阶段从同次运行下载 Windows Artifact，将正式程序命名为 `filecrypt-windows-x86_64.exe`，纳入 `SHA256SUMS` 并上传 GitHub Release。发布工作流要求全部构建验证任务成功，任一失败均不发布。
 
-`dev-v2` 提交 `c32e32b` 的[跨平台 CI](v2/SINGLE_FILE_TESTS.md)已通过 MSVC x64 Release 构建、30/30 项测试和单文件分发检查。该结果来自 MSVC 运行，与本地 UCRT64 回归及 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)分开记录。
+[v2.0.0 标签运行](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)（`479a00e`）已通过 MSVC x64 Release 构建、30/30 项测试和单文件分发检查。该次 vcpkg 未恢复任何包，安装耗时 18 分 39 秒；默认分支预热是 v2.0.1 新增的改动，实际跨标签复用待验证。v2.0.1 的 MSVC 输出对照测试和 UCRT64 完整回归见[测试记录](v2/SINGLE_FILE_TESTS.md)。

@@ -4,9 +4,9 @@
 
 FileCrypt 支持**文件与目录加解密、可选 Zstandard 压缩、完整性验证、密码修改和随机密码生成**。使用 Argon2id 派生密钥，并通过 AEAD 验证文件完整性。
 
-本文适用于 Windows 和 Linux 上的 **FileCrypt v2.0.0**。查看[版本说明](docs/v2/README.md#v200-发布说明)、[测试记录](docs/v2/SINGLE_FILE_TESTS.md)和[待完成的验收](docs/TODO.md)。下载请以 [GitHub Releases](https://github.com/fzgma/FileCrypt/releases) 列出的版本为准，也可[从源码构建](#4-从源码构建)。
+本文适用于 Windows 和 Linux 上的 **FileCrypt v2.0.1**。查看[版本说明](docs/v2/README.md#v201-发布说明)、[测试记录](docs/v2/SINGLE_FILE_TESTS.md)和[待完成的验收](docs/TODO.md)。下载请以 [GitHub Releases](https://github.com/fzgma/FileCrypt/releases) 列出的版本为准，也可[从源码构建](#4-从源码构建)。
 
-**与旧版共享文件时请在加密时指定 `--v1`。** v2.0.0 默认创建 v2 容器，v1.1.2 等旧版程序无法读取。新版可直接解密、验证和更换 v1 文件的密码，无需转换。
+**与旧版共享文件时请在加密时指定 `--v1`。** 自 v2.0.0 起默认创建 v2 容器，v1.1.2 等旧版程序无法读取。新版可直接解密、验证和更换 v1 文件的密码，无需转换。
 
 ## 1. 功能
 
@@ -52,6 +52,8 @@ chmod +x filecrypt
 Linux 发布目标为 x86-64、glibc 2.34+，暂不支持 Alpine/musl。
 
 加密时需要输入并确认密码，解密时输入一次。交互终端每输入一个 Unicode 码点显示一个 `*`，按退格键删除一个码点。星号数量会透露密码长度。管道输入或重定向标准错误时不显示星号。**忘记密码将无法恢复文件，FileCrypt 无法重置或绕过密码。**
+
+**Windows 自 v2.0.1 起**在输入密码前检查文件访问权限。写入命令在目标父目录创建临时文件，写入并回读一个测试字节后删除。若预检被拒绝访问，交互终端会请求一次 UAC 授权；同意后请在新窗口继续。已提权、使用管道或重定向时不弹窗，实际操作期间遇到权限错误也不会再次提权。
 
 ## 3. 常用命令
 

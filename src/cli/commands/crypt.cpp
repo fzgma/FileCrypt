@@ -3,7 +3,10 @@
 #include "../options.hpp"
 #include "../../utils/path.hpp"
 #include <filecrypt/io/password.hpp>
-#include <print>
+#include "../../utils/console.hpp"
+#ifdef _WIN32
+#include "../win32_access.hpp"
+#endif
 #include <stdexcept>
 
 namespace filecrypt::cli {
@@ -16,6 +19,11 @@ void crypt_file(bool encrypting, int argc, char** argv) {
         encrypting ? CommandKind::encrypt : CommandKind::decrypt, argc, argv, 4);
     const auto input = encrypting ? utils::argument_path(argv[2]) : ciphertext_path(utils::argument_path(argv[2]));
     const auto output = encrypting ? ciphertext_path(utils::argument_path(argv[3])) : utils::argument_path(argv[3]);
+#ifdef _WIN32
+    win32::check_input(input);
+    // v1 无后缀解密路径可能补上原扩展名，最终冲突由输出事务判断。
+    win32::check_output(output, encrypting || output.has_extension());
+#endif
     CommandProgress status(parsed.no_progress);
     auto password = filecrypt::io::read_password("密码：");
     if (password.empty()) {
@@ -43,14 +51,14 @@ void crypt_file(bool encrypting, int argc, char** argv) {
         filecrypt::app::encrypt_file(input, output, password, options);
         status.finish();
         password.clear();
-        std::println("加密完成：{}", utils::display_filename(output));
-        std::println("警告：忘记密码将无法恢复文件，FileCrypt 无法重置或绕过密码。");
+        console::println("加密完成：{}", utils::display_filename(output));
+        console::println("警告：忘记密码将无法恢复文件，FileCrypt 无法重置或绕过密码。");
     } else {
         const auto restored = filecrypt::app::decrypt_file(input, output, password,
             parsed.limits, parsed.decompression_limits, true, parsed.directory_limits);
         status.finish();
         password.clear();
-        std::println("解密完成（认证通过）：{}", utils::display_filename(restored));
+        console::println("解密完成（认证通过）：{}", utils::display_filename(restored));
     }
 }
 

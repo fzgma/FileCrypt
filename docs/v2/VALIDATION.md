@@ -1,6 +1,6 @@
 # FileCrypt v2 验收方案
 
-本计划区分本地回归、跨平台 CI 和正式发布验收。v2.0.0 的目录批量同步改动已通过 Windows UCRT64 30/30 和 WSL2 目录、取消及终端专项检查。MSVC、Linux 发布环境及 QEMU 的通过记录对应改动前的 `c32e32b`，不能替代标签提交的复验。详见[测试记录](SINGLE_FILE_TESTS.md)和 [TODO](../TODO.md)。
+本计划区分本地回归、跨平台 CI 和正式发布验收。v2.0.0 标签提交 `479a00e` 已通过 [Windows MSVC、Linux 发布矩阵及 QEMU](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)。v2.0.1 的本地测试不能替代真实 UAC 授权或该版本的跨平台 CI。详见[测试记录](SINGLE_FILE_TESTS.md)和 [TODO](../TODO.md)。
 
 产品范围见[开发范围](README.md)，编码与认证字节以[文件格式规范](FILE_FORMAT.md)为准，密码学边界见[密码学设计](CRYPTOGRAPHY.md)。任何协议规则变化都要显式记录，并同时更新对应向量及预期结果。
 
@@ -169,7 +169,8 @@ v2 换密保留算法、压缩模式、KDF 参数和 Footer 模式，刷新 Salt
 - [ ] 未压缩文件、压缩文件、目录及全部首版命令通过功能和失败路径检查。
 - [ ] 路径安全、清单与合包映射、跨目标封包、计数溢出、资源限制与耗尽清理通过。
 - [ ] 内容列表的检查范围、进度口径与取消的提交边界得到验证。
-- [ ] 在 `v2.0.0` 标签指向的提交上重跑 Windows MSVC、Linux 发布环境及 QEMU 基线。改动前 `c32e32b` 已通过 [CI #52559950717](https://github.com/fzgma/FileCrypt/actions/runs/52559950717)，详见[测试记录](SINGLE_FILE_TESTS.md)。
+- [x] `v2.0.0` 标签提交 `479a00e` 通过 [CI #52717533708](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)：Windows MSVC 30/30，Linux 构建环境、六个发行版及 QEMU 各 29/29。
+- [ ] 在 v2.0.1 发布提交上复验上述矩阵，另在普通权限 Windows 终端验证 UAC 授权、拒绝及重试失败，确认密码提示顺序、退出码和预检文件清理。
 - [ ] 资源与压缩测量有输入、设备、命令和原始结果，默认值依据明确。[WSL2 基线](SINGLE_FILE_TESTS.md#资源实测结果)已记录，仍需复核目标设备上的运行预算与默认值依据。
 - [ ] 版本分发、密钥生命周期、nonce、认证覆盖、映射与精确 EOF 完整性规则经过独立审查，发现项已处理。
 - [x] 默认版本切换、v1 兼容、未解锁信息限制及旧副本仍可用旧密码解密的行为已写入 [CLI 帮助](../../src/cli/help.hpp)和 [v2.0.0 发布说明](README.md#v200-发布说明)。

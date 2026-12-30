@@ -11,9 +11,11 @@ target_sources(filecrypt PRIVATE
     commands/sample.cpp
     commands/password.cpp)
 target_link_libraries(filecrypt PRIVATE FileCrypt::App)
+if(WIN32)
+    target_sources(filecrypt PRIVATE win32_access.cpp)
+    target_link_libraries(filecrypt PRIVATE shell32 advapi32)
+endif()
 if(MINGW)
     target_link_options(filecrypt PRIVATE -municode)
-    # MinGW's libstdc++ keeps terminal Unicode support in the experimental archive.
-    target_link_libraries(filecrypt PRIVATE stdc++exp)
 endif()
 set_target_properties(filecrypt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
