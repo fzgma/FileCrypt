@@ -222,16 +222,15 @@ void restore_directory(io::OutputTransaction& payload, std::uint64_t index_lengt
     for (std::size_t i = 1; i < entries.size(); ++i) {
         const auto& entry = entries[i];
         if (entry.type != format::EntryType::file) continue;
-        io::OutputTransaction file(target_path(i));
+        tree.begin_file(target_path(i));
         payload.seek(index_length + entry.data_offset);
         auto remaining = entry.data_length;
         while (remaining) {
             progress::check();
             const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
             auto part = std::as_writable_bytes(std::span(buffer)).first(count);
-            read_exact(payload, part); file.write(part); remaining -= count;
+            read_exact(payload, part); tree.write_file(part); remaining -= count;
         }
-        file.commit();
     }
     // 单文件提交只发生在私有暂存树中，最终目录仍由此处一次性发布。
     progress::report(progress::Stage::commit);

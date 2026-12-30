@@ -140,6 +140,10 @@ void directory_rollback() {
     const auto encrypted = temp.root / "data.fcry";
     const auto restored = temp.root / "restored";
     fs::create_directories(source / "b");
+    for (int i = 0; i < 32; ++i) {
+        std::ofstream empty(source / ("0-" + std::to_string(i)), std::ios::binary);
+        check(empty.good());
+    }
     const std::string block(1024 * 1024, 'x');
     std::ofstream(source / "a", std::ios::binary) << block << block;
     std::ofstream(source / "b" / "file", std::ios::binary) << block << block << block;
@@ -152,6 +156,7 @@ void directory_rollback() {
     app::encrypt_file(source, encrypted, password, options);
     app::verify_file(encrypted, password, limits);
     check(app::decrypt_file(encrypted, restored, password, limits) == restored);
+    for (int i = 0; i < 32; ++i) check(fs::file_size(restored / ("0-" + std::to_string(i))) == 0);
     for (auto name : {"a", "b/file", "c", "d"}) {
         std::ifstream original(source / name, std::ios::binary), copy(restored / name, std::ios::binary);
         check(original && copy && fs::file_size(source / name) == fs::file_size(restored / name));

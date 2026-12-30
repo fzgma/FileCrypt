@@ -1,0 +1,64 @@
+case,filecrypt_args,exit,elapsed_ms,cpu_ms,maxrss_kib,tmp_peak_sampled_bytes,output_logical_bytes,output_allocated_bytes,derive_stage_ms
+v2-default,encrypt empty empty.fcry --v2,0,463.85,250.06,71000,4096,196,4096,
+v2-default,verify empty.fcry,0,323.06,322.1,71172,0,0,0,307.36
+v2-default,verify empty.fcry,0,203.55,203.25,71136,0,0,0,197.62
+v2-default,verify empty.fcry,0,258.4,258.22,71176,0,0,0,250.23
+v2-default,verify empty.fcry,0,202.95,202.64,71124,0,0,0,196.84
+v2-default,verify empty.fcry,0,209.89,209.73,71176,0,0,0,202.46
+v2-default,decrypt empty.fcry rejected.bin max-memory-kib 65535,1,5.79,5.59,23072,0,0,0,
+v2-custom,encrypt empty empty.fcry --v2 memory-kib 131072 iterations 3 parallelism 5,0,879.47,480.98,136616,4096,208,4096,
+v2-custom,verify empty.fcry,0,521.67,517.75,136668,0,0,0,512.6
+v2-custom,verify empty.fcry,0,431.13,427.78,136744,0,0,0,408.61
+v2-custom,verify empty.fcry,0,446.33,446.02,136668,0,0,0,437.24
+v2-custom,verify empty.fcry,0,429.94,428.8,136724,0,0,0,412.17
+v2-custom,verify empty.fcry,0,449.53,447.19,136716,0,0,0,441.49
+v1-default,encrypt empty empty.fcry --v1,0,298.71,239.29,71000,4096,96,4096,
+v1-default,verify empty.fcry,0,239.31,239.08,71180,0,0,0,231.65
+v1-default,verify empty.fcry,0,199.11,198.86,71160,0,0,0,193.2
+v1-default,verify empty.fcry,0,187.3,187.07,71164,0,0,0,180.82
+v1-default,verify empty.fcry,0,193.36,193.11,71140,0,0,0,187.61
+v1-default,verify empty.fcry,0,203.32,203.1,71180,0,0,0,197.15
+v2-aes-raw-tiny,encrypt tiny out.fcry --v2 -a aes,0,267.64,200.84,71000,4096,1249,4096,
+v2-aes-raw-tiny,verify out.fcry,0,213.43,213.22,70924,0,0,0,
+v2-aes-raw-tiny,decrypt out.fcry restored.bin,0,242.54,192.37,70908,4096,1024,4096,
+v2-aes-raw-random.bin,encrypt random.bin out.fcry --v2 -a aes,0,15390.02,11986.84,71060,268443648,268435709,268439552,
+v2-aes-raw-random.bin,verify out.fcry,0,11600.38,11590.9,136508,0,0,0,
+v2-aes-raw-random.bin,decrypt out.fcry restored.bin,0,13973.6,10950.54,136524,268439552,268435456,268435456,
+v2-aes-raw-random.bin,rekey out.fcry changed.fcry,0,4387.05,957.22,71192,268443648,268435709,268439552,
+v2-aes-raw-random.bin,rekey out.fcry changed.fcry --full,0,34742.26,32845.88,136792,268443648,268435709,268439552,
+v2-aes-z-random.bin,encrypt random.bin out.fcry --v2 -a aes -z,0,16427.0,11588.27,205856,268447744,268441871,268443648,
+v2-aes-z-random.bin,verify out.fcry,0,13338.36,13323.18,138988,0,0,0,
+v2-aes-z-random.bin,decrypt out.fcry rejected.bin max-output-bytes 268435455,1,268.41,261.93,70896,0,0,0,
+v2-aes-z-random.bin,decrypt out.fcry restored.bin,0,15843.6,11830.98,139044,268439552,268435456,268435456,
+v2-aes-z-repeat.bin,encrypt repeat.bin out.fcry --v2 -a aes -z,0,500.96,453.78,71052,28672,24959,28672,
+v2-aes-z-repeat.bin,verify out.fcry,0,226.43,226.2,70916,0,0,0,
+v2-aes-z-repeat.bin,decrypt out.fcry restored.bin,0,4480.25,367.84,70924,268439552,268435456,268435456,
+v2-aes-raw-small,encrypt small out.fcry --v2 -a aes,0,1086.56,589.2,71672,4317184,4314179,4317184,
+v2-aes-raw-small,verify out.fcry,0,344.39,343.87,70920,0,0,0,
+v2-aes-raw-small,decrypt out.fcry restored.bin,0,238755.94,1354.03,70948,0,4194305,17047552,
+v2-aes-z-small,encrypt small out.fcry --v2 -a aes -z,0,795.48,576.1,71716,4317184,4314284,4317184,
+v2-aes-z-small,verify out.fcry,0,346.33,346.11,70896,0,0,0,
+v2-aes-z-corpus.zip,encrypt corpus.zip out.fcry --v2 -a aes -z,0,1711.24,1182.48,71080,22913024,22909757,22913024,
+v2-aes-z-corpus.zip,verify out.fcry,0,1041.1,1040.83,70948,0,0,0,
+v2-aes-z-corpus.zip,decrypt out.fcry restored.bin,0,1422.63,1057.34,70916,22921216,22918463,22921216,
+v1-aes-raw-tiny,encrypt tiny out.fcry --v1 -a aes,0,231.98,187.47,71024,4096,1120,4096,
+v1-aes-raw-tiny,verify out.fcry,0,193.99,193.7,70896,0,0,0,
+v1-aes-raw-tiny,decrypt out.fcry restored.bin,0,244.95,186.33,70812,4096,1024,4096,
+v1-aes-z-corpus.zip,encrypt corpus.zip out.fcry --v1 -a aes -z,0,1450.1,1092.16,71080,22913024,22909646,22913024,
+v1-aes-z-corpus.zip,verify out.fcry,0,1013.76,1013.47,70908,22913024,0,0,
+v1-aes-z-corpus.zip,decrypt out.fcry restored.bin,0,1517.74,1062.23,70920,45834240,22918463,22921216,
+v1-aes-z-repeat.bin,encrypt repeat.bin out.fcry --v1 -a aes -z,0,391.17,338.76,71076,28672,24757,28672,
+v1-aes-z-repeat.bin,verify out.fcry,0,235.27,232.88,70892,28672,0,0,
+v1-aes-z-repeat.bin,decrypt out.fcry restored.bin,0,4218.07,607.48,70900,268468224,268435456,268439552,
+v1-aes-raw-random.bin,encrypt random.bin out.fcry --v1 -a aes,0,13642.89,9431.42,70996,268443648,268435552,268443648,
+v1-aes-raw-random.bin,verify out.fcry,0,10890.6,10880.41,70952,0,0,0,
+v1-aes-raw-random.bin,decrypt out.fcry restored.bin,0,15278.99,10476.78,70900,268439552,268435456,268435456,
+v1-aes-raw-random.bin,rekey out.fcry changed.fcry,0,33179.77,28599.21,71140,268443648,268435552,268439552,
+v1-aes-z-random.bin,encrypt random.bin out.fcry --v1 -a aes -z,0,14835.5,10186.33,71048,268447744,268441725,268443648,
+v1-aes-z-random.bin,verify out.fcry,0,11534.51,11528.14,70900,268443648,0,0,
+v1-aes-z-random.bin,decrypt out.fcry restored.bin,0,18295.71,14279.08,70896,536883200,268435456,268439552,
+v2-xchacha-raw-random.bin,encrypt random.bin out.fcry --v2 -a xchacha,0,12584.25,7774.92,71008,268443648,268435725,268439552,
+v2-xchacha-raw-random.bin,verify out.fcry,0,7056.4,7050.96,136572,0,0,0,
+v2-xchacha-raw-random.bin,decrypt out.fcry restored.bin,0,11352.4,7113.27,136612,268439552,268435456,268435456,
+v2-xchacha-raw-random.bin,rekey out.fcry changed.fcry,0,4433.75,838.04,71144,268443648,268435725,268439552,
+v2-xchacha-raw-random.bin,rekey out.fcry changed.fcry --full,0,23875.49,19949.69,136804,268443648,268435725,268439552,

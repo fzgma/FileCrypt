@@ -1,13 +1,14 @@
 # FileCrypt Architecture
 
-**架构：版本隔离与共享基础能力**
-**开发版已接入 v2 文件和目录读写，跨平台发布验收仍待完成。**
+**FileCrypt v2.0.0：版本隔离与共享基础能力**
+
+v1 和 v2 共用目录批量同步机制。该改动已通过[本地回归](v2/SINGLE_FILE_TESTS.md)，[跨平台复验与正式发布验收](v2/VALIDATION.md)尚未完成。
 
 错误类型、模块间传递边界与 CLI `info` 的 expected 实现见 [错误语义与试点评估](ERROR_HANDLING.md)。首批已接入格式校验和信息读取，保留原异常接口与本架构的版本分发、认证及事务规则。
 
 本文定义 FileCrypt 程序内部架构。
 
-[v1 文档](v1/README.md)记录旧版格式和兼容流程。[v2 文档](v2/README.md)说明开发版的分块认证、清单查询、换密和事务提交。
+[v1 文档](v1/README.md)记录旧版格式和兼容流程。[v2 文档](v2/README.md)说明 v2 的分块认证、清单查询、换密和事务提交。
 
 `verify_file` 按版本复用解密校验流程，不提供最终输出路径。v2 先认证并校验清单，随后逐条认证 Data，按需解压并核对逻辑长度，丢弃已验证的明文，最后核对可选 Footer 和精确 EOF。v1 普通未压缩文件直接丢弃明文，压缩或目录载荷使用不可提交的受限临时文件，认证成功后才解压、校验索引。目标平台名称限制只在实际恢复时应用。
 
@@ -157,6 +158,8 @@ Application 调用 Format、Crypto、Compression 和 IO；这些基础模块不�
 
 Crypto 与 Compression 提供不依赖文件协议编号的基础能力，版本流程负责转换与编排。
 IO 提供临时输出与清理，版本流程决定提交时机。v1 和 v2 都支持单文件与目录的可选压缩。
+
+两版目录恢复共用 `DirectoryTransaction`。主线程依次写入暂存树，开始第 17 个文件前并发提交前 16 个文件，最后一批在发布目录前提交。每个文件仍执行 `fsync` 或 `FlushFileBuffers`，不并行解密。调用线程在批次边界检查取消，所有工作线程结束后才清理或发布目录；任一文件失败都不发布最终目录。
 
 当前 Crypto 内存能力已位于 `include/filecrypt/crypto/crypto.hpp` 与 `src/crypto/botan/`，
 由独立 `FileCrypt::Crypto` 库提供，依赖 Botan 而不依赖 Format、IO 或 Application。

@@ -1,7 +1,6 @@
 #pragma once
 #include "manifest.hpp"
 #include <filecrypt/io/source.hpp>
-#include <filecrypt/io/output.hpp>
 #include <filecrypt/io/directory.hpp>
 
 namespace filecrypt::app::v2 {
@@ -32,6 +31,5 @@ private:
     std::vector<Entry> entries_;
     std::size_t next_{1};
     std::uint64_t remaining_{};
-    std::unique_ptr<io::OutputTransaction> file_;
 };
 }

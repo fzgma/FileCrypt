@@ -55,10 +55,10 @@ Botan 的可选指令集优化保留运行时 CPU 探测，不能全局强制启
 
 Linux 构建与发行版/CPU 复验脚本先选择已安装的 UTF-8 locale，并验证字符集，统一设置 `LANG` 和 `LC_ALL`；没有可用 UTF-8 locale 时明确失败。目录素材使用 Info-ZIP `unzip` 解包，避免 CMake/libarchive 将 NFD 文件名归一化为 NFC。
 
-当前 Linux 构建注册 28 项测试，包括 20 项单元测试、3 项正式程序冒烟测试和 5 项非冒烟集成测试。集成测试覆盖文件与目录 API、v2 命令及目录流程。`cli_directory_corpus` 对显式 v1 和默认 v2、两种算法和压缩开关执行八组往返，逐项校验 93 个文件和 23 个子目录。
+当前 Linux 构建注册 29 项测试，包括 20 项单元测试、3 项正式程序冒烟测试和 6 项非冒烟集成测试。非冒烟集成测试覆盖文件与目录 API、v2 命令和目录流程、v1.1.2 固定密文兼容性及目录素材。`cli_directory_corpus` 对显式 v1 和默认 v2、两种算法和压缩开关执行八组往返，逐项校验 93 个文件和 23 个子目录。
 冒烟测试直接调用正式可执行文件，验证格式生成与读取、两种算法的压缩及无压缩加解密、密码错误和已有输出保护；
 CLI 测试同时覆盖中文、空格及 emoji 路径和重定向 UTF-8 输出。
-CTest 单元测试使用 `unit` 标签，所有集成测试使用 `integration` 标签，冒烟测试额外使用 `smoke` 标签，素材测试额外使用 `corpus` 标签。构建流程通过 `-L integration -LE smoke` 选择 5 项非冒烟集成测试。
+CTest 单元测试使用 `unit` 标签，所有集成测试使用 `integration` 标签，冒烟测试额外使用 `smoke` 标签，素材测试额外使用 `corpus` 标签，`cli_v1_compat` 另有 `v1` 标签。构建流程通过 `-L integration -LE smoke` 选择 6 项非冒烟集成测试。
 
 测试命令、标签和超时统一在 [tests/register_tests.cmake](../tests/register_tests.cmake) 注册，常规构建与发行版复验共用。复验脚本配置 [tests/runtime](../tests/runtime/CMakeLists.txt) 的无编译器 CMake 项目，引用同一批已编译程序，再通过 CTest 执行全部测试；不重新编译、不维护第二份测试名称清单。每个发行版使用独立的测试配置和夹具目录。CPU 基线复验通过 QEMU 前缀运行单元/API 测试，并用 CLI 包装脚本确保子进程也使用 `qemu64`。
 Linux 随后审计正式程序和测试程序的 ELF：
@@ -68,7 +68,7 @@ Linux 随后审计正式程序和测试程序的 ELF：
 - 动态依赖仅允许 glibc 系统库，不允许 Botan、Zstandard、libstdc++、libgcc 或其他第三方共享库。
 - ELF ISA 必需属性不能声明 x86-64-v2/v3/v4；属性检查不能替代实际运行验证。
 
-同一批已编译程序会在以下正式矩阵中执行全部 28 项对应测试，包含目录素材往返，不重新编译：
+同一批已编译程序会在以下正式矩阵中执行全部 29 项测试，包含固定密文兼容性和目录素材往返，不重新编译：
 
 | 发行版 | 测试版本 |
 | --- | --- |
@@ -90,9 +90,9 @@ Artifact 下载不保留执行权限，解压后运行 `chmod +x filecrypt` 即�
 
 推送 `v*` 标签触发[发布工作流](../.github/workflows/release.yml)。发布阶段从同次运行下载 Linux Artifact，将正式程序命名为 `filecrypt-linux-x86_64`，纳入 `SHA256SUMS` 并上传 GitHub Release。发布工作流要求全部构建验证任务成功，任一失败均不发布。
 
-工作流使用 checkout v7.0.1、upload-artifact v7.0.2、download-artifact v8.0.1，均使用 Node 24。上传显式设置 `archive: true` 保留命名 ZIP Artifact，下载使用默认解压和摘要校验，只从同次运行获取产物。
+工作流使用 checkout v7、upload-artifact v7、download-artifact v8.0.1，均使用 Node 24。上传显式设置 `archive: true` 保留命名 ZIP Artifact，下载使用默认解压和摘要校验，只从同次运行获取产物。
 
-已核对 [v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)，提交 `f073b29` 的 Windows/Linux 构建验证和发布任务均通过，包含 verify、rekey 及 QEMU 素材测试 360 秒配置。后续默认分支缓存预热与跨标签复用尚待远端验证，见 [TODO](TODO.md)；当前开发版仍需执行 Linux 发布环境与 QEMU 回归。
+`dev-v2` 提交 `c32e32b` 的[跨平台 CI](v2/SINGLE_FILE_TESTS.md)已通过 Linux 发布构建与 ELF 审计，构建环境、六个发行版和 QEMU 基线各通过 29/29 项测试。该运行不涉及标签发布或跨标签缓存复用；[v1.1.0 发布运行](https://github.com/fzgma/FileCrypt/actions/runs/38368477113)仅作历史参考。
 
 ## 参考资料
 

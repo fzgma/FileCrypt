@@ -1,7 +1,10 @@
 #include <filecrypt/progress.hpp>
 #include <filecrypt/error.hpp>
 #include <filecrypt/io/directory.hpp>
+#include <filecrypt/io/output.hpp>
 #include <filecrypt/io/source.hpp>
+#include <future>
+#include <vector>
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -99,6 +102,24 @@ void cleanup_tree(const std::filesystem::path& path) {
 struct DirectoryTransaction::Impl {
     std::filesystem::path destination, temporary;
     std::optional<SourceSnapshot> original;
+    static constexpr std::size_t batch_size = 16;
+    std::vector<std::unique_ptr<OutputTransaction>> files;
+
+    void flush_batch() {
+        if (files.empty()) return;
+        progress::check();
+        verify_identity();
+        // 工作线程只提交暂存树内的文件；异常时 async 的 future 析构会先等所有线程退出。
+        std::vector<std::future<void>> jobs;
+        jobs.reserve(files.size() - 1);
+        for (std::size_t i = 1; i < files.size(); ++i)
+            jobs.push_back(std::async(std::launch::async, &OutputTransaction::commit, files[i].get()));
+        files.front()->commit();
+        for (auto& job : jobs) job.get();
+        files.clear();
+        progress::check();
+    }
+
     /// 核对暂存根的设备与对象身份，拒绝触碰旧路径上的替代对象。
     void verify_identity() const {
         if (!original) throw OperationError(ErrorCode::io_error, "无法确认暂存目录身份");
@@ -108,6 +129,7 @@ struct DirectoryTransaction::Impl {
     }
     /// 复核身份后清理未提交的目录树，清理失败时仅报告诊断。
     ~Impl() {
+        files.clear();
         if (!temporary.empty()) {
             try { verify_identity(); cleanup_tree(temporary); }
             catch (const std::exception& error) { std::fprintf(stderr, "Directory cleanup failed: %s\n", error.what()); }
@@ -144,9 +166,21 @@ DirectoryTransaction::~DirectoryTransaction() = default;
 /// 返回暂存根路径，供恢复流程在私有目录内创建对象。
 const std::filesystem::path& DirectoryTransaction::root() const { return impl_->temporary; }
 
+void DirectoryTransaction::begin_file(const std::filesystem::path& path) {
+    progress::check();
+    if (impl_->files.size() == Impl::batch_size) impl_->flush_batch();
+    impl_->files.push_back(std::make_unique<OutputTransaction>(path));
+}
+
+void DirectoryTransaction::write_file(std::span<const std::byte> bytes) {
+    if (impl_->files.empty()) throw std::logic_error("No current directory file");
+    impl_->files.back()->write(bytes);
+}
+
 /// 复核暂存根身份后原子发布目录，已有目标或不支持的接口均失败。
 void DirectoryTransaction::commit() {
     if (impl_->temporary.empty()) throw std::logic_error("Directory already committed");
+    impl_->flush_batch();
     impl_->verify_identity();
     progress::check();
 #ifdef _WIN32

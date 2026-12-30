@@ -129,11 +129,9 @@ void DirectoryOutput::advance() {
         if (entry.folder) {
             io::create_restricted_directory(path);
         } else {
-            file_ = std::make_unique<io::OutputTransaction>(path);
+            tree_.begin_file(path);
             remaining_ = entry.size;
             if (remaining_) return;
-            file_->commit();
-            file_.reset();
         }
     }
 }
@@ -141,21 +139,17 @@ void DirectoryOutput::advance() {
 void DirectoryOutput::write(std::span<const std::byte> bytes) {
     while (!bytes.empty()) {
         progress::check();
-        if (!file_) throw FormatError("目录数据超过清单声明的长度");
+        if (!remaining_) throw FormatError("目录数据超过清单声明的长度");
         const auto n = std::min<std::uint64_t>(remaining_, bytes.size());
-        file_->write(bytes.first(n));
+        tree_.write_file(bytes.first(n));
         bytes = bytes.subspan(n);
         remaining_ -= n;
-        if (!remaining_) {
-            file_->commit();
-            file_.reset();
-            advance();
-        }
+        if (!remaining_) advance();
     }
 }
 
 void DirectoryOutput::commit() {
-    if (file_ || next_ != entries_.size()) throw FormatError("目录数据不完整");
+    if (remaining_ || next_ != entries_.size()) throw FormatError("目录数据不完整");
     tree_.commit();
 }
 }

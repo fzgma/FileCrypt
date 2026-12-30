@@ -18,6 +18,8 @@ add_library(filecrypt_io io/file.cpp platform/file.cpp platform/output.cpp platf
 add_library(FileCrypt::IO ALIAS filecrypt_io)
 target_include_directories(filecrypt_io PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(filecrypt_io PUBLIC cxx_std_23)
+find_package(Threads REQUIRED)
+target_link_libraries(filecrypt_io PRIVATE Threads::Threads)
 if(WIN32)
     target_link_libraries(filecrypt_io PRIVATE advapi32)
 endif()

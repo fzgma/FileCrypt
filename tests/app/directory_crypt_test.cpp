@@ -1,4 +1,5 @@
 #include <filecrypt/app/operations.hpp>
+#include <filecrypt/progress.hpp>
 #include <filecrypt/format/v1/directory.hpp>
 #include <filecrypt/format/v1/aad.hpp>
 #include <filecrypt/io/output.hpp>
@@ -222,6 +223,25 @@ void tests(const std::filesystem::path& base) {
 #endif
         clean(base);
     }
+    {
+        io::DirectoryTransaction transaction(output);
+        transaction.begin_file(transaction.root() / "first");
+        const auto conflict = transaction.root() / "second";
+        transaction.begin_file(conflict);
+        write(conflict, "keep");
+        rejects([&] { transaction.commit(); });
+        check(read(conflict) == "keep" && !std::filesystem::exists(output), "Batch overwrote a competing file");
+    }
+    clean(base);
+    try {
+        io::DirectoryTransaction transaction(output);
+        const auto first = transaction.root() / "0";
+        progress::Scope cancel({}, [&] { return std::filesystem::exists(first); });
+        for (int i = 0; i < 33; ++i) transaction.begin_file(transaction.root() / std::to_string(i));
+        throw std::runtime_error("Completed batch did not check cancellation");
+    } catch (const progress::Cancelled&) {}
+    check(!std::filesystem::exists(output), "Cancelled batch published a directory");
+    clean(base);
     // 不覆盖提交竞态，以及异常离开暂存目录后的自动清理。
     {
         io::DirectoryTransaction transaction(output);
