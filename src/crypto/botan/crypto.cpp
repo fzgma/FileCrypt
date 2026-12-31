@@ -186,6 +186,28 @@ SecureBytes CipherContext::update(std::span<const std::uint8_t> input) {
     }
 }
 
+SecureBytes CipherContext::update_batch(std::span<const std::uint8_t> input) {
+    if (impl_->closed) throw std::logic_error("Cipher context is closed");
+    const auto unit = impl_->mode->update_granularity();
+    if (input.size() < unit) return update(input);
+    try {
+        impl_->budget.consume(input.size());
+        // Botan 的最小粒度是对齐要求，不是每次调用的上限。
+        const auto total = impl_->pending.size() + input.size();
+        const auto tail = total % unit;
+        SecureBytes output;
+        output.reserve(total - tail);
+        output.append_range(impl_->pending);
+        output.append_range(input.first(input.size() - tail));
+        impl_->pending.assign_range(input.last(tail));
+        output.resize(impl_->mode->process(output.data(), output.size()));
+        return output;
+    } catch (...) {
+        impl_->close();
+        throw;
+    }
+}
+
 /// 终结单消息并拆分或验证独立 Tag，任何失败都使上下文不可再用。
 FinalResult CipherContext::finish(std::span<const std::uint8_t> tag) {
     if (impl_->closed) {

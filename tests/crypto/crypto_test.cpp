@@ -94,6 +94,28 @@ void budget_tests(Algorithm algorithm) {
 void roundtrip_tests(Algorithm algorithm, const SecureBytes& key, const SecureBytes& wrong_key) {
     const auto nonce = random_bytes(algorithm == Algorithm::aes256_gcm ? 12 : 24);
     const Bytes aad{1, 2, 3, 4};
+    {
+        const auto data = random_bytes(65536 + 17);
+        const auto reference = encrypt(algorithm, key, nonce, aad, data, 8192);
+        CipherContext encoder(algorithm, Direction::encrypt, key, nonce, aad);
+        auto remaining = std::span(data);
+        Bytes ciphertext;
+        for (auto count : {0u, 1u, 65536u, 16u}) {
+            append(ciphertext, encoder.update_batch(remaining.first(count)));
+            remaining = remaining.subspan(count);
+        }
+        const auto tail = encoder.finish();
+        append(ciphertext, tail.output);
+        check(ciphertext == reference.ciphertext && std::ranges::equal(tail.tag, reference.tag),
+            "Batched updates changed ciphertext or tag");
+        rejects<std::logic_error>([&] { (void)encoder.update_batch({}); });
+
+        CipherContext decoder(algorithm, Direction::decrypt, key, nonce, aad);
+        auto plain = decoder.update_batch(std::span(ciphertext).first(65535));
+        plain.append_range(decoder.update_batch(std::span(ciphertext).subspan(65535)));
+        plain.append_range(decoder.finish(reference.tag).output);
+        check(std::ranges::equal(plain, data), "Batched decryption lost data at a block boundary");
+    }
     for(const std::size_t size : {0u, 1u, 15u, 16u, 17u, 63u, 64u, 65u, 4097u}) {
         Bytes plaintext(size);
         for(std::size_t i = 0; i < size; ++i) { plaintext[i] = static_cast<std::uint8_t>(i); }

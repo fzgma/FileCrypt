@@ -121,7 +121,7 @@ void write_record(const Writer& write, Suite suite, View key, std::uint8_t type,
         progress::check();
         const auto n = read(std::as_writable_bytes(std::span(buffer).first(std::min<std::size_t>(length, buffer.size()))));
         if (!n || n > length || n > buffer.size()) throw OperationError(ErrorCode::io_error, "源文件读取长度不符");
-        const auto part = cipher.update(View(buffer).first(n));
+        const auto part = cipher.update_batch(View(buffer).first(n));
         write(std::as_bytes(View(part)));
         length -= static_cast<std::uint32_t>(n);
     }
@@ -218,7 +218,7 @@ SecureBytes read_record(std::istream& input, std::uint64_t& remaining, Suite sui
         progress::check();
         const auto part = std::span(buffer).first(std::min<std::size_t>(left, buffer.size()));
         io::read_exact(input, std::as_writable_bytes(part));
-        plain.append_range(cipher.update(part));
+        plain.append_range(cipher.update_batch(part));
         left -= static_cast<std::uint32_t>(part.size());
     }
     crypto::Tag tag{};

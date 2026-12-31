@@ -4,7 +4,7 @@
 
 FileCrypt 支持**文件与目录加解密、可选 Zstandard 压缩、完整性验证、密码修改和随机密码生成**。使用 Argon2id 派生密钥，并通过 AEAD 验证文件完整性。
 
-本文适用于 Windows 和 Linux 上的 **FileCrypt v2.0.1**。查看[版本说明](docs/v2/README.md#v201-发布说明)、[测试记录](docs/v2/SINGLE_FILE_TESTS.md)和[待完成的验收](docs/TODO.md)。下载请以 [GitHub Releases](https://github.com/fzgma/FileCrypt/releases) 列出的版本为准，也可[从源码构建](#4-从源码构建)。
+本文适用于 Windows 和 Linux 上的 **FileCrypt v2.0.2**。查看[版本说明](docs/v2/README.md#v202-发布说明)、[测试记录](docs/v2/SINGLE_FILE_TESTS.md)和[待完成的验收](docs/TODO.md)。下载请以 [GitHub Releases](https://github.com/fzgma/FileCrypt/releases) 列出的版本为准，也可[从源码构建](#4-从源码构建)。
 
 **与旧版共享文件时请在加密时指定 `--v1`。** 自 v2.0.0 起默认创建 v2 容器，v1.1.2 等旧版程序无法读取。新版可直接解密、验证和更换 v1 文件的密码，无需转换。
 

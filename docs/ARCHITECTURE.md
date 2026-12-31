@@ -1,6 +1,6 @@
 # FileCrypt Architecture
 
-**FileCrypt v2.0.1：版本隔离与共享基础能力**
+**FileCrypt v2.0.2：版本隔离与共享基础能力**
 
 v1 和 v2 共用的目录批量同步机制已通过 v2.0.0 标签的[跨平台回归](v2/SINGLE_FILE_TESTS.md)。v2.0.1 的权限预检与 UAC 重试仅在 Windows CLI 生效，不改变应用层接口、容器格式或 Linux 权限处理。验证范围见[验收方案](v2/VALIDATION.md)。
 
