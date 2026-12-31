@@ -1,5 +1,11 @@
 # v2 文件与目录测试记录
 
+## 第十四轮 · v2.0.1 标签发布与手动验收
+
+2026-12-31（UTC+8），`v2.0.1` 标签指向 `651e0c636beb3b6392f178502be62dcb1f93a518`。[发布工作流 #52807489265](https://github.com/fzgma/FileCrypt/actions/runs/52807489265) 通过。Windows MSVC 通过 30/30 项测试及单文件分发检查；Linux 构建环境、六个发行版和 QEMU 基线各通过 29/29 项测试。两平台共执行 262 项次。[正式发布页](https://github.com/fzgma/FileCrypt/releases/tag/v2.0.1) 的 `SHA256SUMS` 与 GitHub 记录的两个程序摘要一致。
+
+Windows UAC 交互已由用户手动验收通过。该结果来自实际操作，与第十三轮的模拟授权测试分开记录。
+
 ## 第十三轮 · v2.0.1 本地回归
 
 2026-12-31，`dev-v2` 在 `479a00e` 基础上验证 Windows 控制台输出和权限预检。以下是本地工作区结果，不是 v2.0.1 标签 CI。

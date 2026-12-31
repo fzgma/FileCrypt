@@ -19,7 +19,7 @@
 
 ## 实现与验收状态
 
-[v2.0.0](https://github.com/fzgma/FileCrypt/releases/tag/v2.0.0) 已发布，标签提交 `479a00e` 通过 MSVC、Linux 发布矩阵和 QEMU。v2.0.1 已通过本地 Windows UCRT64 30 项测试和 WSL2 双版本往返检查；真实 UAC 交互、发布矩阵及缓存复用仍待验证。专项验收与独立审查见[待办](../TODO.md)。
+[v2.0.1](https://github.com/fzgma/FileCrypt/releases/tag/v2.0.1) 已发布。标签提交 `651e0c6` 通过 Windows MSVC、Linux 发布矩阵和 QEMU 测试，Windows UAC 交互已通过手动验收。详见[测试记录](SINGLE_FILE_TESTS.md)。密码学审查正在进行，缓存复用与其他专项验收见[待办](../TODO.md)。
 
 容器布局以[文件格式规范](FILE_FORMAT.md)及[格式补充规范](FORMAT_ADDITION.md)为依据。补充规范更新了 KDF 默认值、自定义参数 Footer、Flags 与认证输入，并明确快速 rekey。与此前文档冲突时以补充规范为准。
 

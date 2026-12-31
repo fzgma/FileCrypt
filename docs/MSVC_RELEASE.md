@@ -36,4 +36,4 @@ CLI 与目录流程同时覆盖中文、空格、emoji 路径、Windows 名称�
 
 推送 `v*` 标签触发[发布工作流](../.github/workflows/release.yml)。发布阶段从同次运行下载 Windows Artifact，将正式程序命名为 `filecrypt-windows-x86_64.exe`，纳入 `SHA256SUMS` 并上传 GitHub Release。发布工作流要求全部构建验证任务成功，任一失败均不发布。
 
-[v2.0.0 标签运行](https://github.com/fzgma/FileCrypt/actions/runs/52717533708)（`479a00e`）已通过 MSVC x64 Release 构建、30/30 项测试和单文件分发检查。该次 vcpkg 未恢复任何包，安装耗时 18 分 39 秒；默认分支预热是 v2.0.1 新增的改动，实际跨标签复用待验证。v2.0.1 的 MSVC 输出对照测试和 UCRT64 完整回归见[测试记录](v2/SINGLE_FILE_TESTS.md)。
+[v2.0.1 标签运行](https://github.com/fzgma/FileCrypt/actions/runs/52807489265)（`651e0c6`）通过 MSVC x64 Release 构建、30/30 项测试及单文件分发检查。Windows UAC 交互另经手动验收，详见[测试记录](v2/SINGLE_FILE_TESTS.md)。本次 vcpkg 恢复了 0 个包，依赖准备耗时 15 分 02 秒；仍需在默认分支预热后验证标签能否复用缓存。

@@ -1,7 +1,7 @@
 # FileCrypt v2 容器格式规范
 
-**状态：设计冻结基线（明确暂缓事项除外）**  
-**版本：FileCrypt Format v2**  
+**状态：设计冻结基线（明确暂缓事项除外）**\
+**版本：FileCrypt Format v2**\
 **适用范围：单文件与目录加密容器**
 
 本文与[格式补充规范](FORMAT_ADDITION.md)共同定义 v2。本文已合入补充规范中的 Flags、KDF 参数、Footer 和认证输入规则。KDF 性能与本机资源预算的[发布前测量](VALIDATION.md#6-资源与性能测量)不改变格式定义。当前实现与验证范围见[开发说明](README.md)。
