@@ -112,7 +112,7 @@ void roundtrip_tests(Algorithm algorithm, const SecureBytes& key, const SecureBy
 
         CipherContext decoder(algorithm, Direction::decrypt, key, nonce, aad);
         auto plain = decoder.update_batch(std::span(ciphertext).first(65535));
-        plain.append_range(decoder.update_batch(std::span(ciphertext).subspan(65535)));
+        decoder.append_batch(std::span(ciphertext).subspan(65535), plain);
         plain.append_range(decoder.finish(reference.tag).output);
         check(std::ranges::equal(plain, data), "Batched decryption lost data at a block boundary");
     }

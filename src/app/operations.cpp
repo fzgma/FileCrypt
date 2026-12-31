@@ -85,7 +85,8 @@ RekeyScope rekey_file(const std::filesystem::path& path, const std::filesystem::
         const auto rekey = operations_for_version(version, &VersionOperations::rekey);
         if (version == 2 && snapshot.size < format::v2::header_prefix_size) throw io::UnexpectedEndOfInput();
         source->seek(0);
-        utils::ReaderStreamBuffer buffer([&](auto bytes) { return source->read(bytes); },
+        const auto transfer = version == 2 ? io::TransferSize::bulk : io::TransferSize::standard;
+        utils::ReaderStreamBuffer buffer([&](auto bytes) { return source->read(bytes, transfer); },
             [&](auto offset) { source->seek(offset); }, snapshot.size);
         std::istream input(&buffer);
         input.exceptions(std::ios::badbit);

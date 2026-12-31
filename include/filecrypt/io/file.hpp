@@ -7,6 +7,8 @@
 #include <stdexcept>
 
 namespace filecrypt::io {
+enum class TransferSize : std::size_t { standard = 64 * 1024, bulk = 1024 * 1024 };
+
 /// 精确读取提前遇到 EOF；由调用者根据数据用途解释，不包含文件协议语义。
 class UnexpectedEndOfInput : public std::runtime_error {
 public:

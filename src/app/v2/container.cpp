@@ -1,4 +1,5 @@
 #include "container.hpp"
+#include "pipeline.hpp"
 #include "single_file.hpp"
 #include "../../utils/little_endian.hpp"
 #include <filecrypt/io/file.hpp>
@@ -108,42 +109,57 @@ Bytes record_nonce(Suite suite, std::uint64_t sequence) {
 using compression::Reader;
 using compression::Writer;
 
-// 未压缩记录长度已知，直接从源读取。压缩时只暂存当前帧以确定 AAD 长度。
-void write_record(const Writer& write, Suite suite, View key, std::uint8_t type,
-    std::uint64_t sequence, std::uint32_t length, const Reader& read) {
+void transfer_parts(auto bytes, auto&& transfer) {
+    while (!bytes.empty()) {
+        progress::check();
+        const auto n = std::min(bytes.size(), io_size);
+        transfer(bytes.first(n));
+        bytes = bytes.subspan(n);
+    }
+}
+
+void write_record(DataWriter& output, Suite suite, View key, std::uint8_t type,
+    std::uint64_t sequence, std::uint32_t length, auto next) {
     std::array<std::uint8_t, record_header> aad{type};
     utils::write_le(std::as_writable_bytes(std::span(aad)), 1, length);
     crypto::CipherContext cipher(algorithm(suite), crypto::Direction::encrypt, key,
         record_nonce(suite, sequence), aad);
-    write(std::as_bytes(std::span(aad)));
-    SecureBytes buffer(std::min<std::size_t>(length, fragment_size));
+    output.write(std::as_bytes(std::span(aad)));
+    SecureBytes part;
     while (length) {
         progress::check();
-        const auto n = read(std::as_writable_bytes(std::span(buffer).first(std::min<std::size_t>(length, buffer.size()))));
-        if (!n || n > length || n > buffer.size()) throw OperationError(ErrorCode::io_error, "源文件读取长度不符");
-        const auto part = cipher.update_batch(View(buffer).first(n));
-        write(std::as_bytes(View(part)));
-        length -= static_cast<std::uint32_t>(n);
+        const auto bytes = next(std::min<std::size_t>(length, io_size));
+        cipher.append_batch(bytes, part);
+        output.send(part);
+        length -= static_cast<std::uint32_t>(bytes.size());
     }
-    const auto final = cipher.finish();
-    write(std::as_bytes(View(final.output)));
-    write(std::as_bytes(View(final.tag)));
+    auto final = cipher.finish();
+    output.send(final.output);
+    output.write(std::as_bytes(View(final.tag)));
 }
 
-Reader memory_reader(View input) {
-    return [input](std::span<std::byte> dest) mutable {
-        const auto n = std::min(input.size(), dest.size());
-        std::ranges::copy(std::as_bytes(input.first(n)), dest.begin());
-        input = input.subspan(n);
-        return n;
-    };
+void write_record(DataWriter& output, Suite suite, View key, std::uint8_t type,
+    std::uint64_t sequence, View payload) {
+    write_record(output, suite, key, type, sequence, static_cast<std::uint32_t>(payload.size()),
+        [&](std::size_t n) {
+            const auto part = payload.first(n);
+            payload = payload.subspan(n);
+            return part;
+        });
+}
+
+std::size_t read_view(View& input, std::span<std::byte> dest) {
+    const auto n = std::min(input.size(), dest.size());
+    std::ranges::copy(std::as_bytes(input.first(n)), dest.begin());
+    input = input.subspan(n);
+    return n;
 }
 
 }
 
 void encode(Manifest& tree, const directory::Limits& directory_limits, const Reader& read, const Writer& write,
     Suite suite, View password, const crypto::KdfLimits& limits, std::optional<KdfParameters> custom,
-    bool compressed) {
+    bool compressed, bool file_io) {
     progress::report(progress::Stage::manifest);
     const auto plain = serialize_manifest(tree, directory_limits);
     const auto params = serialize_kdf_parameters(custom.value_or(default_kdf_parameters));
@@ -155,53 +171,57 @@ void encode(Manifest& tree, const directory::Limits& directory_limits, const Rea
     Bytes header;
     const auto dek = crypto::random_key();
     seal_header(header, h, password, limits, octets(params), dek);
-    write(std::as_bytes(View(header)));
+    DataWriter output(write, file_io ? tree.total : 0);
+    output.write(std::as_bytes(View(header)));
     const auto key = subkey(dek, suite, "FileCrypt v2 Manifest Key");
     std::uint64_t sequence = 0;
     for (auto rest = View(plain); !rest.empty();) {
         const auto part = rest.first(std::min(fragment_size, rest.size()));
-        write_record(write, suite, key, 1, sequence++, static_cast<std::uint32_t>(part.size()), memory_reader(part));
+        write_record(output, suite, key, 1, sequence++, part);
         rest = rest.subspan(part.size());
     }
     const auto data_key = subkey(dek, suite, "FileCrypt v2 Data Key");
     std::uint64_t processed = 0;
     progress::report(progress::Stage::encrypt, 0, tree.total);
-    const Reader read_plain = [&](auto bytes) {
-        const auto n = read(bytes);
-        processed += n;
+    DataReader input(read, tree.total, file_io);
+    const auto read_block = [&](std::size_t length) {
+        const auto block = input.next(length);
+        processed += block.size();
         progress::report(progress::Stage::encrypt, processed, tree.total);
-        return n;
+        return block;
     };
     for (const auto length : tree.lengths) {
-        if (compressed) {
-            SecureBytes frame;
-            auto left = length;
-            compression::compress_frame([&](std::span<std::byte> buffer) -> std::size_t {
-                if (!left) return 0;
-                const auto n = read_plain(buffer.first(std::min<std::uint64_t>(left, buffer.size())));
-                if (!n || n > left) throw OperationError(ErrorCode::io_error, "压缩期间源文件长度发生变化");
-                left -= n;
-                return n;
-            }, [&](std::span<const std::byte> bytes) {
-                if (bytes.size() > max_frame - frame.size()) throw std::length_error("压缩帧超过内存上限");
-                frame.append_range(octets(bytes));
-            });
-            write_record(write, suite, data_key, 2, sequence++, static_cast<std::uint32_t>(frame.size()),
-                memory_reader(frame));
-        } else {
-            write_record(write, suite, data_key, 2, sequence++, static_cast<std::uint32_t>(length), read_plain);
+        if (!compressed) {
+            write_record(output, suite, data_key, 2, sequence++, length, read_block);
+            continue;
         }
+        SecureBytes frame;
+        View available;
+        std::size_t left = length;
+        compression::compress_frame([&](std::span<std::byte> dest) {
+            if (available.empty() && left) {
+                available = read_block(std::min(io_size, left));
+                left -= available.size();
+            }
+            return read_view(available, dest);
+        }, [&](std::span<const std::byte> bytes) {
+            if (bytes.size() > max_frame - frame.size()) throw std::length_error("压缩帧超过内存上限");
+            frame.append_range(octets(bytes));
+        });
+        write_record(output, suite, data_key, 2, sequence++, frame);
     }
-    if (custom) write(params);
+    input.finish();
+    if (custom) output.write(params);
+    output.finish();
 }
 
 namespace {
 // 密文按固定缓冲区读取；在当前记录通过 AEAD 认证之前不向外释放明文。
-SecureBytes read_record(std::istream& input, std::uint64_t& remaining, Suite suite, View key,
+SecureBytes read_record(DataReader& input, std::uint64_t& remaining, Suite suite, View key,
     std::uint8_t type, std::uint64_t sequence, std::uint64_t expected, std::uint64_t limit) {
     if (remaining < overhead) throw FormatError("缺少 v2 记录");
     std::array<std::byte, record_header> aad{};
-    io::read_exact(input, aad);
+    input.read_exact(aad);
     const auto length = utils::read_le<std::uint32_t>(aad, 1);
     if (aad[0] != static_cast<std::byte>(type) || length > remaining - overhead ||
         (expected && length != expected) || (!sequence && length < 25))
@@ -213,16 +233,13 @@ SecureBytes read_record(std::istream& input, std::uint64_t& remaining, Suite sui
         record_nonce(suite, sequence), octets(aad));
     SecureBytes plain;
     plain.reserve(length);
-    Bytes buffer(std::min<std::size_t>(length, fragment_size));
     for (auto left = length; left;) {
-        progress::check();
-        const auto part = std::span(buffer).first(std::min<std::size_t>(left, buffer.size()));
-        io::read_exact(input, std::as_writable_bytes(part));
-        plain.append_range(cipher.update_batch(part));
+        const auto part = input.next(left);
+        cipher.append_batch(part, plain);
         left -= static_cast<std::uint32_t>(part.size());
     }
     crypto::Tag tag{};
-    io::read_exact(input, std::as_writable_bytes(std::span(tag)));
+    input.read_exact(std::as_writable_bytes(std::span(tag)));
     plain.append_range(cipher.finish(tag).output);
     return plain;
 }
@@ -275,9 +292,10 @@ Manifest read_manifest(std::istream& input, const Unlocked& opened, const direct
     auto manifest_limit = max_manifest;
     const auto manifest_bytes = metadata;
     progress::report(progress::Stage::manifest, 0, manifest_bytes);
+    DataReader fragments(input, metadata, false);
     while (metadata) {
         if (sequence == UINT32_MAX) throw FormatError("清单记录数超过格式上限");
-        auto fragment = read_record(input, metadata, suite, key, 1, sequence++, 0, manifest_limit - plain.size());
+        auto fragment = read_record(fragments, metadata, suite, key, 1, sequence++, 0, manifest_limit - plain.size());
         // 首片认证后才知道容器类型。先检查声明长度，再继续收集目录索引。
         if (sequence == 1 && fragment.front() == 2 && directory_limits) {
             manifest_limit = std::min({manifest_limit, directory_limits->max_index_bytes,
@@ -318,27 +336,53 @@ std::string consume(std::istream& input, const Unlocked& opened,
     if (tree.entries.front().folder && start_directory) start_directory(std::move(tree.entries));
     std::uint64_t processed = 0;
     progress::report(stage, 0, size);
+    const bool restore = directory_limits && stage == progress::Stage::decrypt;
+    DataReader records(input, data, directory_limits != nullptr);
+    DataWriter output(write, restore ? size : 0);
     const Writer deliver = [&](auto bytes) {
         progress::check();
-        write(bytes);
+        output.write(bytes);
         processed += bytes.size();
         progress::report(stage, processed, size);
     };
     const auto data_key = subkey(opened.dek, suite, "FileCrypt v2 Data Key");
+    SecureBytes pending;
+    const auto flush = [&] {
+        processed += pending.size();
+        output.send(pending);
+        progress::report(stage, processed, size);
+    };
     for (const auto length : tree.lengths) {
-        const auto payload = read_record(input, data, suite, data_key, 2, sequence++,
+        const auto payload = read_record(records, data, suite, data_key, 2, sequence++,
             compressed ? 0 : length, max_frame);
-        if (compressed) compression::decompress_frame(std::as_bytes(View(payload)), length, deliver, policy);
-        else deliver(std::as_bytes(View(payload)));
+        if (!compressed) {
+            transfer_parts(std::as_bytes(View(payload)), deliver);
+        } else if (stage != progress::Stage::decrypt || length <= io_size) {
+            compression::decompress_frame(std::as_bytes(View(payload)), length, deliver, policy);
+        } else {
+            // 只在实际恢复文件时合并解压器的小块输出，验证和换密无需额外复制。
+            pending.reserve(io_size);
+            compression::decompress_frame(std::as_bytes(View(payload)), length, [&](auto bytes) {
+                while (!bytes.empty()) {
+                    const auto n = std::min(bytes.size(), io_size - pending.size());
+                    pending.append_range(octets(bytes.first(n)));
+                    bytes = bytes.subspan(n);
+                    if (pending.size() == io_size) flush();
+                }
+            }, policy);
+            if (!pending.empty()) flush();
+        }
         if (copy) copy(2, sequence - 1, payload);
     }
     if (data) throw FormatError("存在未声明的数据记录");
+    records.finish();
     if (custom) {
         std::array<std::byte, kdf_footer_size> actual{};
         io::read_exact(input, actual);
         if (actual != params) throw FormatError("读取过程中密钥派生参数发生变化");
     }
     if (io::has_data(input)) throw FormatError("容器存在多余尾部数据");
+    output.finish();
     return name;
 }
 
@@ -374,24 +418,25 @@ RekeyResult rewrite(std::istream& input, const Writer& write, View old_password,
         const auto manifest_key = subkey(dek, suite, "FileCrypt v2 Manifest Key");
         const auto data_key = subkey(dek, suite, "FileCrypt v2 Data Key");
         // 原始分片和压缩帧逐条重加密；全部源记录通过验证后才能提交。
+        DataWriter output(write, source.total);
         consume(input, source, options.decompression_limits, [](auto) {}, &options.directory_limits, {}, progress::Stage::rekey,
             [&](std::uint8_t type, std::uint64_t sequence, View payload) {
-                write_record(write, suite, type == 1 ? manifest_key : data_key, type, sequence,
-                    static_cast<std::uint32_t>(payload.size()), memory_reader(payload));
+                write_record(output, suite, type == 1 ? manifest_key : data_key, type, sequence, payload);
             });
+        output.finish();
     } else {
         // 快速模式不解释记录。排他临时输出仍需要复制全部密文。
         auto left = source.total - encoded.size() - ((header.flags & custom_kdf_flag) ? kdf_footer_size : 0);
-        Bytes buffer(fragment_size);
         const auto total = left;
         progress::report(progress::Stage::copy, 0, total);
+        DataReader records(input, total, true);
         while (left) {
-            auto part = std::as_writable_bytes(std::span(buffer).first(std::min<std::uint64_t>(buffer.size(), left)));
-            io::read_exact(input, part);
-            write(part);
+            const auto part = records.next(static_cast<std::size_t>(std::min<std::uint64_t>(left, io_size)));
+            write(std::as_bytes(part));
             left -= part.size();
             progress::report(progress::Stage::copy, total - left, total);
         }
+        records.finish();
         if (header.flags & custom_kdf_flag) {
             std::array<std::byte, kdf_footer_size> actual{};
             io::read_exact(input, actual);
@@ -419,8 +464,8 @@ crypto::Bytes create_single_file(std::string_view name, container::View content,
     crypto::Bytes out;
     Manifest tree;
     tree.entries.push_back({UINT32_MAX, false, std::string(name), content.size()});
-    container::encode(tree, {}, container::memory_reader(content),
-        [&](auto bytes) { out.append_range(container::octets(bytes)); }, suite, password, limits, custom, false);
+    container::encode(tree, {}, [&](auto bytes) { return container::read_view(content, bytes); },
+        [&](auto bytes) { out.append_range(container::octets(bytes)); }, suite, password, limits, custom, false, false);
     return out;
 }
 

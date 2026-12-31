@@ -91,6 +91,8 @@ public:
     [[nodiscard]] SecureBytes update(std::span<const std::uint8_t> input);
     /// 批量处理完整更新单元，解密结果同样须等 finish 认证后才能交付。
     [[nodiscard]] SecureBytes update_batch(std::span<const std::uint8_t> input);
+    /// 输入不得引用输出容器；追加的明文在 finish 成功前仍未认证。
+    void append_batch(std::span<const std::uint8_t> input, SecureBytes& output);
     /// 完成加密并拆出 Tag，或使用独立 Tag 完成解密认证。
     [[nodiscard]] FinalResult finish(std::span<const std::uint8_t> tag = {});
 private:

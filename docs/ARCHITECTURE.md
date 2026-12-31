@@ -159,7 +159,9 @@ Application 调用 Format、Crypto、Compression 和 IO；这些基础模块不�
 Crypto 与 Compression 提供不依赖文件协议编号的基础能力，版本流程负责转换与编排。
 IO 提供临时输出与清理，版本流程决定提交时机。v1 和 v2 都支持单文件与目录的可选压缩。
 
-两版目录恢复共用 `DirectoryTransaction`。主线程依次写入暂存树，开始第 17 个文件前并发提交前 16 个文件，最后一批在发布目录前提交。每个文件仍执行 `fsync` 或 `FlushFileBuffers`，不并行解密。调用线程在批次边界检查取消，所有工作线程结束后才清理或发布目录；任一文件失败都不发布最终目录。
+v2 大文件按方向启用有界预读和顺序写入。调用线程依次处理记录，只有通过认证的明文才能进入写队列。工作线程独占各自的读写回调，不调用用户的进度观察器；错误传回调用线程。换密回读、源文件复核和最终提交均在对应 I/O 完成后执行。
+
+两版目录恢复共用 `DirectoryTransaction`。暂存树按顺序写入；v2 启用后台写入时由写线程负责，退出后交还调用线程。开始第 17 个文件前并发提交前 16 个文件，最后一批在发布目录前提交。每个文件仍执行 `fsync` 或 `FlushFileBuffers`，不并行解密。所有工作线程结束后才清理或发布目录；任一文件失败都不发布最终目录。
 
 当前 Crypto 内存能力已位于 `include/filecrypt/crypto/crypto.hpp` 与 `src/crypto/botan/`，
 由独立 `FileCrypt::Crypto` 库提供，依赖 Botan 而不依赖 Format、IO 或 Application。

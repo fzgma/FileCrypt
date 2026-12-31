@@ -1,5 +1,8 @@
 #include "v2_empty_test.hpp"
+#include "../../src/app/v2/container.hpp"
 #include "../../src/app/v2/manifest.hpp"
+#include <spanstream>
+#include <thread>
 #include "../../src/app/v2/operations.hpp"
 #include "../../src/app/v2/single_file.hpp"
 #include "../../src/utils/little_endian.hpp"
@@ -184,7 +187,7 @@ void rekey_scope() {
     const auto quick = temp.root / "quick.fcry";
     const auto full = temp.root / "full.fcry";
     const crypto::Bytes next{4, 3, 2, 1};
-    const crypto::Bytes content(180000, 42);
+    const crypto::Bytes content((2U << 20) + 17, 42);
     auto bytes = create_single_file("file", content, Suite::aes256_gcm, password, limits, params);
     const auto save = [&] {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -339,6 +342,64 @@ void frames() {
     invalid(std::array<std::byte, 8>{std::byte{0x50}, std::byte{0x2a}, std::byte{0x4d}, std::byte{0x18}}, 0);
 }
 
+void pipeline() {
+    constexpr std::size_t mib = 1U << 20;
+    const auto caller = std::this_thread::get_id();
+    std::vector<std::byte> source(9 * mib + 17), encoded;
+    for (std::size_t i = 0; i < source.size(); ++i) source[i] = static_cast<std::byte>(i % 251);
+    progress::Scope observe([&](progress::Stage, auto, auto) {
+        check(std::this_thread::get_id() == caller);
+    }, {});
+    struct ReadFailure {};
+    struct WriteFailure {};
+    const auto encode = [&](bool fail_read, bool fail_write) {
+        Manifest tree;
+        tree.entries.push_back({UINT32_MAX, false, "data", source.size()});
+        std::size_t offset = 0;
+        encoded.clear();
+        container::encode(tree, {}, [&](auto bytes) {
+            check(std::this_thread::get_id() != caller && bytes.size() <= mib);
+            if (fail_read && offset >= mib) throw ReadFailure{};
+            const auto n = std::min<std::size_t>(bytes.size(), 65533);
+            check(n <= source.size() - offset);
+            std::copy_n(source.data() + offset, n, bytes.data());
+            offset += n;
+            return n;
+        }, [&](auto bytes) {
+            check(std::this_thread::get_id() != caller && bytes.size() <= mib);
+            if (fail_write && bytes.size() == kdf_footer_size) throw WriteFailure{};
+            encoded.append_range(bytes);
+        }, Suite::aes256_gcm, password, limits, params, false);
+        check(offset == source.size());
+    };
+    try { encode(true, false); check(false); } catch (const ReadFailure&) {}
+    try { encode(false, true); check(false); } catch (const WriteFailure&) {}
+    encode(false, false);
+
+    directory::Limits directories;
+    std::size_t delivered = 0;
+    const auto decode = [&] {
+        std::ispanstream input(std::span<const char>(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
+        container::decode(input, password, limits, {}, [&](auto bytes) {
+            check(std::this_thread::get_id() != caller && bytes.size() <= mib);
+            check(bytes.size() <= source.size() - delivered);
+            check(std::ranges::equal(bytes, std::span(source).subspan(delivered, bytes.size())));
+            delivered += bytes.size();
+        }, &directories);
+    };
+    decode();
+    check(delivered == source.size());
+    delivered = 0;
+    encoded[encoded.size() - kdf_footer_size - 1] ^= std::byte{1};
+    try { decode(); check(false); } catch (const crypto::AuthenticationError&) {}
+    check(!delivered);
+    bool cancel = false;
+    progress::Scope stop([&](progress::Stage stage, auto done, auto) {
+        if (stage == progress::Stage::encrypt && done >= mib) cancel = true;
+    }, [&] { return cancel; });
+    try { encode(false, false); check(false); } catch (const progress::Cancelled&) { check(cancel); }
+}
+
 void stream(crypto::Algorithm algorithm, bool compressed, bool large) {
     Scratch temp;
     const auto source = temp.root / "source.bin";
@@ -347,7 +408,7 @@ void stream(crypto::Algorithm algorithm, bool compressed, bool large) {
     std::array<char, 65536> block{};
     std::mt19937 rng(7);
     if (!large) for (auto& c : block) c = static_cast<char>(rng());
-    const auto blocks = large ? 2048 : 3;
+    const auto blocks = large ? 2048 : 16;
     {
         std::ofstream out(source, std::ios::binary);
         for (int i = 0; i < blocks; ++i) out.write(block.data(), block.size());
@@ -359,7 +420,17 @@ void stream(crypto::Algorithm algorithm, bool compressed, bool large) {
     options.compressed = compressed;
     options.algorithm = algorithm;
     options.v2_kdf = crypto::Argon2idParameters{64, 2, 1};
+    std::uint64_t read = 0, written = 0;
+    const auto size = fs::file_size(source);
+    progress::Scope observe([&](progress::Stage stage, std::uint64_t done, std::uint64_t total) {
+        if (stage != progress::Stage::encrypt && stage != progress::Stage::decrypt) return;
+        auto& previous = stage == progress::Stage::encrypt ? read : written;
+        check(total == size);
+        if (done) check(done == std::min<std::uint64_t>(previous + (1U << 20), size));
+        previous = done;
+    }, {});
     app::encrypt_file(source, encrypted, password, options);
+    check(read == size);
     const auto info = app::inspect_file(encrypted);
     check(info.version == 2 && info.compressed == compressed && info.has_payload);
     app::verify_file(encrypted, password, limits);
@@ -370,6 +441,7 @@ void stream(crypto::Algorithm algorithm, bool compressed, bool large) {
         } catch (const OperationError& e) { check(e.code() == ErrorCode::resource_limit); }
     }
     check(app::decrypt_file(encrypted, restored, password, limits, {}, true) == restored);
+    check(written == size);
     {
         std::ifstream input(restored, std::ios::binary);
         std::array<char, 65536> actual{};
@@ -410,6 +482,7 @@ int main(int argc, char** argv) try {
     else if (group == "frames") frames();
     else if (group == "rollback") stream(crypto::Algorithm::xchacha20_poly1305, true, true);
     else if (group == "stream") {
+        pipeline();
         for (auto algorithm : {crypto::Algorithm::aes256_gcm, crypto::Algorithm::xchacha20_poly1305})
             for (bool compressed : {true, false}) stream(algorithm, compressed, false);
     }

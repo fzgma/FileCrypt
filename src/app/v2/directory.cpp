@@ -90,7 +90,7 @@ std::size_t DirectorySource::read(std::span<std::byte> bytes) {
         file_ = std::make_unique<io::SourceFile>(path, snapshots_[next_]);
         remaining_ = tree.entries[next_++].size;
     }
-    const auto n = file_->read(bytes.first(std::min<std::uint64_t>(remaining_, bytes.size())));
+    const auto n = file_->read(bytes.first(std::min<std::uint64_t>(remaining_, bytes.size())), io::TransferSize::bulk);
     if (!n) throw OperationError(ErrorCode::io_error, "读取期间源文件缩短");
     remaining_ -= n;
     if (!remaining_) {
@@ -141,7 +141,7 @@ void DirectoryOutput::write(std::span<const std::byte> bytes) {
         progress::check();
         if (!remaining_) throw FormatError("目录数据超过清单声明的长度");
         const auto n = std::min<std::uint64_t>(remaining_, bytes.size());
-        tree_.write_file(bytes.first(n));
+        tree_.write_file(bytes.first(n), io::TransferSize::bulk);
         bytes = bytes.subspan(n);
         remaining_ -= n;
         if (!remaining_) advance();

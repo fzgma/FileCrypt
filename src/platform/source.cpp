@@ -148,9 +148,8 @@ void SourceFile::seek(std::uint64_t offset) {
         throw OperationError(ErrorCode::io_error, "无法定位源文件");
 }
 
-/// 从已打开的普通文件读取至多 64 KiB，末尾返回零。
-std::size_t SourceFile::read(std::span<std::byte> bytes) {
-    const auto size = std::min(bytes.size(), std::size_t{65536});
+std::size_t SourceFile::read(std::span<std::byte> bytes, TransferSize transfer) {
+    const auto size = std::min(bytes.size(), static_cast<std::size_t>(transfer));
 #ifdef _WIN32
     DWORD count{};
     if (!ReadFile(impl_->handle.get(), bytes.data(), static_cast<DWORD>(size), &count, nullptr)) throw OperationError(ErrorCode::io_error, "源文件读取失败");

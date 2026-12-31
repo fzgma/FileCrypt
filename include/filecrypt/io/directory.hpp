@@ -1,4 +1,5 @@
 #pragma once
+#include <filecrypt/io/file.hpp>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -25,7 +26,7 @@ public:
     const std::filesystem::path& root() const;
     /// 开始暂存树中的下一个文件；此前的文件不再接受写入。
     void begin_file(const std::filesystem::path& path);
-    void write_file(std::span<const std::byte> bytes);
+    void write_file(std::span<const std::byte> bytes, TransferSize transfer = TransferSize::standard);
     /// 核对身份并原子发布暂存树，拒绝覆盖已有目标。
     void commit();
 private:

@@ -48,7 +48,7 @@ add_library(filecrypt_app app/operations.cpp app/v1/operations.cpp app/v1/sample
     app/v2/empty_file.cpp app/v2/sample.cpp app/v2/operations.cpp)
 add_library(FileCrypt::App ALIAS filecrypt_app)
 target_include_directories(filecrypt_app PUBLIC "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(filecrypt_app PRIVATE FileCrypt::Format FileCrypt::IO FileCrypt::Compression PUBLIC FileCrypt::Crypto)
+target_link_libraries(filecrypt_app PRIVATE FileCrypt::Format FileCrypt::IO FileCrypt::Compression Threads::Threads PUBLIC FileCrypt::Crypto)
 target_compile_features(filecrypt_app PUBLIC cxx_std_23)
 
 add_subdirectory(cli)

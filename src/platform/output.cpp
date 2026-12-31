@@ -282,12 +282,12 @@ OutputTransaction::OutputTransaction(const std::filesystem::path& destination, b
 OutputTransaction::~OutputTransaction() = default;
 
 /// 使用系统写入循环完整写入临时文件。
-void OutputTransaction::write(std::span<const std::byte> bytes) {
+void OutputTransaction::write(std::span<const std::byte> bytes, TransferSize transfer) {
     if (impl_->committed) {
         throw std::logic_error("Output already committed");
     }
     while (!bytes.empty()) {
-        const auto size = std::min(bytes.size(), std::size_t{65536});
+        const auto size = std::min(bytes.size(), static_cast<std::size_t>(transfer));
 #ifdef _WIN32
         DWORD written{};
         if (!WriteFile(impl_->handle, bytes.data(), static_cast<DWORD>(size), &written, nullptr) ||
@@ -308,11 +308,11 @@ void OutputTransaction::write(std::span<const std::byte> bytes) {
 }
 
 /// 通过原有独占句柄读取受控临时文件，不暴露路径或提前发布内容。
-std::size_t OutputTransaction::read(std::span<std::byte> bytes) {
+std::size_t OutputTransaction::read(std::span<std::byte> bytes, TransferSize transfer) {
     if (impl_->committed) {
         throw std::logic_error("Output already committed");
     }
-    const auto size = std::min(bytes.size(), std::size_t{65536});
+    const auto size = std::min(bytes.size(), static_cast<std::size_t>(transfer));
 #ifdef _WIN32
     DWORD count{};
     if (!ReadFile(impl_->handle, bytes.data(), static_cast<DWORD>(size), &count, nullptr)) {

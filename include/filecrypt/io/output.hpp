@@ -1,4 +1,5 @@
 #pragma once
+#include <filecrypt/io/file.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -22,9 +23,9 @@ public:
     /// 禁止复制赋值输出事务。
     OutputTransaction& operator=(const OutputTransaction&) = delete;
     /// 完整写入字节，写入失败时抛出异常。
-    void write(std::span<const std::byte> bytes);
+    void write(std::span<const std::byte> bytes, TransferSize transfer = TransferSize::standard);
     /// 从当前指针读取受控临时内容，文件末尾返回零。
-    [[nodiscard]] std::size_t read(std::span<std::byte> bytes);
+    [[nodiscard]] std::size_t read(std::span<std::byte> bytes, TransferSize transfer = TransferSize::standard);
     /// 将临时文件读写指针移动到指定绝对偏移。
     void seek(std::uint64_t offset);
     /// 查询临时载荷的实际长度，不改变当前读写位置。

@@ -187,21 +187,29 @@ SecureBytes CipherContext::update(std::span<const std::uint8_t> input) {
 }
 
 SecureBytes CipherContext::update_batch(std::span<const std::uint8_t> input) {
+    SecureBytes output;
+    append_batch(input, output);
+    return output;
+}
+
+void CipherContext::append_batch(std::span<const std::uint8_t> input, SecureBytes& output) {
     if (impl_->closed) throw std::logic_error("Cipher context is closed");
-    const auto unit = impl_->mode->update_granularity();
-    if (input.size() < unit) return update(input);
     try {
+        const auto unit = impl_->mode->update_granularity();
+        if (input.size() < unit) {
+            output.append_range(update(input));
+            return;
+        }
         impl_->budget.consume(input.size());
         // Botan 的最小粒度是对齐要求，不是每次调用的上限。
+        const auto offset = output.size();
         const auto total = impl_->pending.size() + input.size();
         const auto tail = total % unit;
-        SecureBytes output;
-        output.reserve(total - tail);
         output.append_range(impl_->pending);
         output.append_range(input.first(input.size() - tail));
         impl_->pending.assign_range(input.last(tail));
-        output.resize(impl_->mode->process(output.data(), output.size()));
-        return output;
+        const auto written = impl_->mode->process(output.data() + offset, total - tail);
+        output.resize(offset + written);
     } catch (...) {
         impl_->close();
         throw;

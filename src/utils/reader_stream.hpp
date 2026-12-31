@@ -45,6 +45,24 @@ private:
         setg(buffer_.data(), buffer_.data(), buffer_.data());
         return pos_type(base + delta);
     }
+    std::streamsize xsgetn(char* dest, std::streamsize count) override {
+        if (count <= static_cast<std::streamsize>(buffer_.size()))
+            return std::streambuf::xsgetn(dest, count);
+        // 先消费预读的前缀，大块请求直接读到调用方的缓冲区。
+        const auto buffered = egptr() - gptr();
+        traits_type::copy(dest, gptr(), buffered);
+        gbump(static_cast<int>(buffered));
+        auto done = static_cast<std::streamsize>(buffered);
+        while (done < count) {
+            auto rest = std::span(dest + done, static_cast<std::size_t>(count - done));
+            const auto n = read_(std::as_writable_bytes(rest));
+            if (n > rest.size()) throw std::logic_error("Reader returned an invalid length");
+            if (!n) break;
+            done += static_cast<std::streamsize>(n);
+            end_ += n;
+        }
+        return done;
+    }
     Reader read_;
     Seek seek_;
     std::uint64_t size_{}, end_{};

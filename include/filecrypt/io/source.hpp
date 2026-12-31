@@ -1,4 +1,5 @@
 #pragma once
+#include <filecrypt/io/file.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -28,7 +29,7 @@ public:
     /// 禁止复制赋值已打开的源文件。
     SourceFile& operator=(const SourceFile&) = delete;
     /// 读取至多一个有界数据块，文件末尾返回零。
-    std::size_t read(std::span<std::byte> bytes);
+    std::size_t read(std::span<std::byte> bytes, TransferSize transfer = TransferSize::standard);
     void seek(std::uint64_t offset);
     /// 复核句柄和原路径仍对应预期对象及修改信息。
     void verify_unchanged() const;

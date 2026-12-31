@@ -91,14 +91,14 @@ ManifestInfo inspect_manifest(std::istream& input, View password, const crypto::
 
 void rekey(std::istream& input, io::OutputTransaction& output, View old_password, View new_password,
     const RekeyOptions& options) {
-    const auto expected = container::rewrite(input, [&](auto bytes) { output.write(bytes); },
+    const auto expected = container::rewrite(input, [&](auto bytes) { output.write(bytes, io::TransferSize::bulk); },
         old_password, new_password, options);
     if (output.size() != expected.size()) throw OperationError(ErrorCode::io_error, "换密输出长度不符");
     // 这里读取的是本次生成的新密文。回读失败不能归因于用户的旧密码。
     progress::report(progress::Stage::readback);
     try {
         output.seek(0);
-        utils::ReaderStreamBuffer buffer([&](auto bytes) { return output.read(bytes); },
+        utils::ReaderStreamBuffer buffer([&](auto bytes) { return output.read(bytes, io::TransferSize::bulk); },
             [&](auto offset) { output.seek(offset); }, output.size());
         std::istream check(&buffer);
         check.exceptions(std::ios::badbit);
@@ -130,7 +130,7 @@ void encrypt(const std::filesystem::path& path, const std::filesystem::path& des
     }
     const auto encrypt_source = [&](Manifest& tree, const compression::Reader& read, auto verify_source) {
         io::OutputTransaction output(destination);
-        container::encode(tree, options.directory_limits, read, [&](auto bytes) { output.write(bytes); },
+        container::encode(tree, options.directory_limits, read, [&](auto bytes) { output.write(bytes, io::TransferSize::bulk); },
             suite, password, options.limits, custom, options.compressed);
         verify_source();
         progress::report(progress::Stage::commit);
@@ -143,7 +143,8 @@ void encrypt(const std::filesystem::path& path, const std::filesystem::path& des
         io::SourceFile source(path, snapshot);
         Manifest tree;
         tree.entries.push_back({UINT32_MAX, false, utils::display_filename(path), snapshot.size});
-        encrypt_source(tree, [&](auto bytes) { return source.read(bytes); }, [&] { source.verify_unchanged(); });
+        encrypt_source(tree, [&](auto bytes) { return source.read(bytes, io::TransferSize::bulk); },
+            [&] { source.verify_unchanged(); });
     }
 }
 
@@ -158,7 +159,7 @@ std::filesystem::path decrypt(std::istream& input, const std::filesystem::path& 
     };
     container::decode(input, password, limits, policy, [&](auto bytes) {
         if (tree) tree->write(bytes);
-        else ensure_output().write(bytes);
+        else ensure_output().write(bytes, io::TransferSize::bulk);
     }, &directory_limits, [&](std::vector<Entry> entries) {
         tree = std::make_unique<DirectoryOutput>(destination, std::move(entries));
     });

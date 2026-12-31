@@ -172,9 +172,9 @@ void DirectoryTransaction::begin_file(const std::filesystem::path& path) {
     impl_->files.push_back(std::make_unique<OutputTransaction>(path));
 }
 
-void DirectoryTransaction::write_file(std::span<const std::byte> bytes) {
+void DirectoryTransaction::write_file(std::span<const std::byte> bytes, TransferSize transfer) {
     if (impl_->files.empty()) throw std::logic_error("No current directory file");
-    impl_->files.back()->write(bytes);
+    impl_->files.back()->write(bytes, transfer);
 }
 
 /// 复核暂存根身份后原子发布目录，已有目标或不支持的接口均失败。

@@ -17,7 +17,7 @@ using StartDirectory = std::function<void(std::vector<Entry>)>;
 void encode(Manifest& tree, const directory::Limits& directory_limits,
     const compression::Reader& read, const compression::Writer& write, format::v2::Suite suite,
     View password, const crypto::KdfLimits& limits, std::optional<format::v2::KdfParameters> custom,
-    bool compressed);
+    bool compressed, bool file_io = true);
 
 // 解密和验证共用完整读取流程。内存单文件接口不传目录策略。
 std::string decode(std::istream& input, View password, const crypto::KdfLimits& limits,
